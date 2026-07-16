@@ -60,7 +60,7 @@ def get_provider_interactions_api_config(
     return None
 
 
-def _supports_vertex_ai_interactions(model: Optional[str]) -> bool:
+def _supports_vertex_ai_interactions(model: str | None) -> bool:
     if model is None:
         return False
 
@@ -69,10 +69,7 @@ def _supports_vertex_ai_interactions(model: Optional[str]) -> bool:
     model_key = model if model.startswith("vertex_ai/") else f"vertex_ai/{model}"
     model_info = litellm.model_cost.get(model_key, {})
     supported_endpoints = model_info.get("supported_endpoints")
-    return (
-        isinstance(supported_endpoints, list)
-        and _VERTEX_AI_INTERACTIONS_ENDPOINT in supported_endpoints
-    )
+    return isinstance(supported_endpoints, list) and _VERTEX_AI_INTERACTIONS_ENDPOINT in supported_endpoints
 
 
 class InteractionsAPIRequestUtils:
