@@ -13078,9 +13078,12 @@ def _deployment_matches_allowed_model_names(model: dict[str, Any], allowed_model
     return isinstance(team_public_model_name, str) and team_public_model_name in allowed_model_names
 
 
-def _get_v1_model_info_allowed_model_names(
+async def _get_v1_model_info_allowed_model_names(
     user_api_key_dict: UserAPIKeyAuth,
     llm_router: Router,
+    prisma_client: PrismaClient | None,
+    user_api_key_cache: UserApiKeyCache | None,
+    proxy_logging_obj: ProxyLogging | None,
 ) -> set[str] | None:
     """Return key/team allowlisted public model names, or None if unrestricted."""
     model_access_groups: Final = llm_router.get_model_access_groups()
@@ -13097,7 +13100,7 @@ def _get_v1_model_info_allowed_model_names(
     )
     if not key_models and not team_models:
         return None
-    return set(
+    fallback_allowed_models: Final = set(
         get_complete_model_list(
             key_models=key_models,
             team_models=team_models,
@@ -13108,6 +13111,27 @@ def _get_v1_model_info_allowed_model_names(
             return_wildcard_routes=False,
         )
     )
+
+    from litellm.proxy.utils import get_available_models_for_user
+
+    try:
+        return set(
+            await get_available_models_for_user(
+                user_api_key_dict=user_api_key_dict,
+                llm_router=llm_router,
+                general_settings=general_settings,
+                user_model=user_model,
+                prisma_client=prisma_client,
+                proxy_logging_obj=proxy_logging_obj,
+                user_api_key_cache=user_api_key_cache,
+            )
+        )
+    except Exception:  # noqa: BLE001 -- preserve the legacy listing when access-group enrichment fails
+        verbose_proxy_logger.debug(
+            "Could not resolve access group models for /v1/model/info",
+            exc_info=True,
+        )
+        return fallback_allowed_models
 
 
 def _filter_v1_model_info_deployments(
@@ -13333,9 +13357,12 @@ async def model_info_v1(
 
     all_models = expand_wildcard_deployments_for_model_info(all_models)
 
-    allowed_model_names: Final = _get_v1_model_info_allowed_model_names(
+    allowed_model_names: Final = await _get_v1_model_info_allowed_model_names(
         user_api_key_dict=user_api_key_dict,
         llm_router=llm_router,
+        prisma_client=prisma_client,
+        user_api_key_cache=user_api_key_cache,
+        proxy_logging_obj=proxy_logging_obj,
     )
 
     all_models = _filter_v1_model_info_deployments(
