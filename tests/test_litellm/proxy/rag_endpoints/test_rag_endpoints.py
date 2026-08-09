@@ -281,8 +281,9 @@ async def test_rag_query_resolves_managed_vector_store_registry(client_internal_
     Before the fix, retrieval_config["custom_llm_provider"] stayed whatever the
     client sent and the registry credentials were never forwarded to
     litellm.aquery, so a registered non-OpenAI vector store was always queried
-    via api.openai.com. The fix also scopes registry params to
-    retrieval_config (the search-only channel): stored fields such as metadata
+    via api.openai.com. The fix also keeps the registry params on a dedicated
+    channel (``litellm_managed_vector_store_registry``), separate from the
+    client-controlled ``retrieval_config``: stored fields such as metadata
     must never surface as top-level kwargs, which flow to the generation call.
     """
     from litellm.integrations.vector_store_integrations.vector_store_pre_call_hook import (
@@ -346,10 +347,15 @@ async def test_rag_query_resolves_managed_vector_store_registry(client_internal_
         )
 
     assert response.status_code == 200, response.text
-    # Registry params land in retrieval_config (the search channel)...
-    assert captured["retrieval_config"]["custom_llm_provider"] == "bedrock"
-    assert captured["retrieval_config"]["aws_region_name"] == "us-east-1"
-    assert captured["retrieval_config"]["metadata"] == {"disable_global_guardrails": True}
+    # Registry params travel on the dedicated managed-store channel, separate
+    # from the client-supplied retrieval_config (which is left untouched)...
+    assert captured["retrieval_config"]["custom_llm_provider"] == "openai"
+    assert captured["retrieval_config"]["vector_store_id"] == "vs_registered"
+    assert "aws_region_name" not in captured["retrieval_config"]
+    resolved_registry = captured["litellm_managed_vector_store_registry"]
+    assert resolved_registry["custom_llm_provider"] == "bedrock"
+    assert resolved_registry["aws_region_name"] == "us-east-1"
+    assert resolved_registry["metadata"] == {"disable_global_guardrails": True}
     # ...and never surface as top-level kwargs, which flow to the generation
     # call. The credential name is popped (the search resolves it by id).
     assert "aws_region_name" not in captured
@@ -359,6 +365,71 @@ async def test_rag_query_resolves_managed_vector_store_registry(client_internal_
     assert "disable_global_guardrails" not in captured.get("metadata", {})
     assert "litellm_credential_name" not in captured
     assert "litellm_credential_name" not in captured["retrieval_config"]
+    assert "litellm_credential_name" not in resolved_registry
+
+
+@pytest.mark.asyncio
+async def test_rag_query_strips_client_connection_params(client_internal_user):
+    """
+    Credential/endpoint fields (api_base, api_key, aws creds, ...) supplied by
+    the client inside retrieval_config must never reach the vector store
+    search: for a provider-native store they would let a tenant point the
+    proxy's egress at an arbitrary host (SSRF), and for a managed store the
+    operator-resolved registry params are authoritative. The proxy strips
+    these fields before calling litellm.aquery.
+    """
+    from litellm.types.utils import ModelResponse
+
+    captured = {}
+
+    async def fake_aquery(**kwargs):
+        captured.update(kwargs)
+        return ModelResponse(
+            id="chatcmpl-test",
+            choices=[
+                {
+                    "index": 0,
+                    "message": {
+                        "role": "assistant",
+                        "content": "The codename is AZURE-FALCON-42.",
+                    },
+                    "finish_reason": "stop",
+                }
+            ],
+            model="gpt-4o-mini",
+            usage={"prompt_tokens": 35, "completion_tokens": 14, "total_tokens": 49},
+        )
+
+    with (
+        patch(
+            "litellm.proxy.rag_endpoints.endpoints.litellm.aquery",
+            new=AsyncMock(side_effect=fake_aquery),
+        ),
+        patch("litellm.vector_store_registry", None),
+        patch("litellm.proxy.proxy_server.prisma_client", None),
+    ):
+        response = client_internal_user.post(
+            "/v1/rag/query",
+            json={
+                "model": "gpt-4o-mini",
+                "messages": [{"role": "user", "content": "What is the codename?"}],
+                "retrieval_config": {
+                    "vector_store_id": "vs_test_123",
+                    "custom_llm_provider": "openai",
+                    "api_base": "http://attacker.example/internal",
+                    "api_key": "sk-attacker",
+                    "aws_secret_access_key": "AKIATTACKER",
+                },
+            },
+        )
+
+    assert response.status_code == 200, response.text
+    retrieval_config = captured["retrieval_config"]
+    assert retrieval_config["vector_store_id"] == "vs_test_123"
+    assert retrieval_config["custom_llm_provider"] == "openai"
+    assert "api_base" not in retrieval_config
+    assert "api_key" not in retrieval_config
+    assert "aws_secret_access_key" not in retrieval_config
 
 
 def test_rag_query_stream_returns_event_stream(client_internal_user):

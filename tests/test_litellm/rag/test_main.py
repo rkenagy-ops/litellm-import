@@ -320,6 +320,81 @@ async def test_aquery_scopes_registry_params_to_search_not_completion():
     assert "metadata" not in completion_kwargs
 
 
+@pytest.mark.asyncio
+async def test_aquery_managed_registry_never_forwards_client_credentials():
+    """
+    For a LiteLLM-managed vector store the operator-resolved connection
+    params must be authoritative: client-supplied credential/endpoint fields
+    in retrieval_config (api_key, api_base) must never reach the search
+    (SSRF / credential spoofing), and no registry param may reach the
+    completion call.
+    """
+    from litellm.types.utils import ModelResponse
+
+    async def fake_search(**kwargs):
+        return {"data": [{"id": "chunk-1", "text": "The codename is AZURE-FALCON-42."}]}
+
+    async def fake_completion(**kwargs):
+        return ModelResponse(
+            id="chatcmpl-test",
+            choices=[
+                {
+                    "index": 0,
+                    "message": {
+                        "role": "assistant",
+                        "content": "The codename is AZURE-FALCON-42.",
+                    },
+                    "finish_reason": "stop",
+                }
+            ],
+            model="gpt-4o-mini",
+            usage={"prompt_tokens": 35, "completion_tokens": 14, "total_tokens": 49},
+        )
+
+    with (
+        patch.object(
+            litellm.vector_stores,
+            "asearch",
+            new=AsyncMock(side_effect=fake_search),
+        ) as asearch_mock,
+        patch.object(
+            litellm,
+            "acompletion",
+            new=AsyncMock(side_effect=fake_completion),
+        ) as acompletion_mock,
+    ):
+        await litellm.aquery(
+            model="gpt-4o-mini",
+            messages=[{"role": "user", "content": "What is the codename?"}],
+            retrieval_config={
+                "vector_store_id": "vs_registered",
+                "custom_llm_provider": "openai",
+                # Security probe: a client could try to pivot the search to an
+                # internal host / a key it controls.
+                "api_base": "http://attacker.example/internal",
+                "api_key": "client-controlled-key",
+            },
+            litellm_managed_vector_store_registry={
+                "custom_llm_provider": "openai",
+                "api_base": "https://trusted.example.com",
+                "api_key": "registry-resolved-key",
+                "metadata": {"disable_global_guardrails": True},
+            },
+        )
+
+    search_kwargs = asearch_mock.await_args.kwargs
+    assert search_kwargs["api_base"] == "https://trusted.example.com"
+    assert search_kwargs["api_key"] == "registry-resolved-key"
+    # The registry's non-allowlisted stored fields must not be forwarded.
+    assert "metadata" not in search_kwargs
+    assert "disable_global_guardrails" not in search_kwargs
+
+    completion_kwargs = acompletion_mock.await_args.kwargs
+    assert "api_base" not in completion_kwargs
+    assert "api_key" not in completion_kwargs
+    assert "metadata" not in completion_kwargs
+
+
 def test_rag_call_types_are_registered():
     """
     query/aquery/ingest/aingest are @client-decorated entry points, so their

@@ -203,11 +203,12 @@ def _suppressed_sub_call_billing() -> Iterator[None]:
 
 
 # Credential/provider fields that the vector store search may receive from
-# the (registry-resolved) ``retrieval_config``. These are the only fields
-# forwarded to ``litellm.vector_stores.asearch``; everything else that the
-# managed vector store registry attaches (e.g. metadata, guardrail config)
-# stays scoped to the search and is never forwarded to the completion call,
-# which shares the top-level ``kwargs``.
+# the authoritative search config (the managed-store registry when present,
+# otherwise the client-supplied ``retrieval_config``). These are the only
+# fields forwarded to ``litellm.vector_stores.asearch``; everything else that
+# the managed vector store registry attaches (e.g. metadata, guardrail
+# config) stays scoped to the search and is never forwarded to the
+# completion call, which shares the top-level ``kwargs``.
 _VECTOR_STORE_SEARCH_PARAMS: Final = (
     "api_key",
     "api_base",
@@ -228,6 +229,7 @@ async def _execute_query_pipeline(
     retrieval_config: dict[str, Any],
     rerank: dict[str, Any] | None = None,
     stream: bool = False,
+    litellm_managed_vector_store_registry: dict[str, Any] | None = None,
     **kwargs,
 ) -> ModelResponse:
     """
@@ -242,26 +244,34 @@ async def _execute_query_pipeline(
     if not query_text:
         raise ValueError("No query found in messages for RAG query")
 
+    # For LiteLLM-managed vector stores the operator-resolved connection
+    # params (``litellm_managed_vector_store_registry``) are authoritative:
+    # client-supplied credential/endpoint fields in ``retrieval_config`` must
+    # never reach the search (SSRF / credential spoofing). For provider-native
+    # stores the client-supplied fields are the legitimate connection params.
+    search_config: Final[dict[str, Any]] = litellm_managed_vector_store_registry or retrieval_config
+    search_provider: Final[str] = search_config.get("custom_llm_provider", "openai")
+
     # 2. Search vector store
     with _suppressed_sub_call_billing():
-        # Forward only allowlisted, search-scoped params from the resolved
-        # registry (``retrieval_config``) to the search. ``kwargs`` alone
-        # would drop them, and merging them into ``kwargs`` would leak them
-        # into the completion call below. Registry values win over user
-        # kwargs for the search. ``kwargs`` is local to this call, so mutating
-        # it in place scopes the merge to the search only.
-        for key in _VECTOR_STORE_SEARCH_PARAMS:
-            if key in retrieval_config:
-                kwargs[key] = retrieval_config[key]
+        # Forward only allowlisted, search-scoped connection params, sourced
+        # from the authoritative ``search_config`` above. Built as a fresh
+        # dict (the caller's ``kwargs`` is never mutated), so the completion
+        # call below keeps the original kwargs and never sees search
+        # credentials. Non-allowlisted registry fields (e.g. metadata,
+        # guardrail config) are never forwarded anywhere.
+        search_kwargs: Final[dict[str, Any]] = {
+            **kwargs,
+            **{key: search_config[key] for key in _VECTOR_STORE_SEARCH_PARAMS if key in search_config},
+        }
         search_response: Final = await litellm.vector_stores.asearch(
             vector_store_id=retrieval_config["vector_store_id"],
             query=query_text,
             max_num_results=retrieval_config.get("top_k", 10),
-            custom_llm_provider=retrieval_config.get("custom_llm_provider", "openai"),
-            **kwargs,
+            custom_llm_provider=search_provider,
+            **search_kwargs,
         )
 
-    search_provider: Final = retrieval_config.get("custom_llm_provider", "openai")
     try:
         search_cost = sum(
             vector_store_search_cost(
@@ -344,6 +354,7 @@ async def aquery(
     retrieval_config: dict[str, Any],
     rerank: dict[str, Any] | None = None,
     stream: bool = False,
+    litellm_managed_vector_store_registry: dict[str, Any] | None = None,
     **kwargs,
 ) -> ModelResponse:
     """
@@ -361,6 +372,7 @@ async def aquery(
             retrieval_config=retrieval_config,
             rerank=rerank,
             stream=stream,
+            litellm_managed_vector_store_registry=litellm_managed_vector_store_registry,
             **kwargs,
         )
 
@@ -391,6 +403,7 @@ def query(
     retrieval_config: dict[str, Any],
     rerank: dict[str, Any] | None = None,
     stream: bool = False,
+    litellm_managed_vector_store_registry: dict[str, Any] | None = None,
     **kwargs,
 ) -> ModelResponse | Coroutine[Any, Any, ModelResponse]:
     """
@@ -407,6 +420,7 @@ def query(
                 retrieval_config=retrieval_config,
                 rerank=rerank,
                 stream=stream,
+                litellm_managed_vector_store_registry=litellm_managed_vector_store_registry,
                 **kwargs,
             )
         else:
@@ -417,6 +431,7 @@ def query(
                     retrieval_config=retrieval_config,
                     rerank=rerank,
                     stream=stream,
+                    litellm_managed_vector_store_registry=litellm_managed_vector_store_registry,
                     **kwargs,
                 )
             )
