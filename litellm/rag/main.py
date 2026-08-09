@@ -11,9 +11,10 @@ __all__ = ["aingest", "aquery", "ingest", "query"]
 
 import asyncio
 import contextvars
-from collections.abc import Coroutine, Iterator
+from collections.abc import Coroutine, Iterator, Mapping
 from contextlib import contextmanager
 from functools import partial
+from types import MappingProxyType
 from typing import TYPE_CHECKING, Any, Final
 
 import httpx
@@ -226,10 +227,10 @@ _VECTOR_STORE_SEARCH_PARAMS: Final = (
 async def _execute_query_pipeline(
     model: str,
     messages: list[Any],
-    retrieval_config: dict[str, Any],
+    retrieval_config: Mapping[str, Any],
     rerank: dict[str, Any] | None = None,
     stream: bool = False,
-    litellm_managed_vector_store_registry: dict[str, Any] | None = None,
+    litellm_managed_vector_store_registry: Mapping[str, Any] | None = None,
     **kwargs,
 ) -> ModelResponse:
     """
@@ -249,7 +250,7 @@ async def _execute_query_pipeline(
     # client-supplied credential/endpoint fields in ``retrieval_config`` must
     # never reach the search (SSRF / credential spoofing). For provider-native
     # stores the client-supplied fields are the legitimate connection params.
-    search_config: Final[dict[str, Any]] = litellm_managed_vector_store_registry or retrieval_config
+    search_config: Final[Mapping[str, Any]] = litellm_managed_vector_store_registry or retrieval_config
     search_provider: Final[str] = search_config.get("custom_llm_provider", "openai")
 
     # 2. Search vector store
@@ -260,10 +261,10 @@ async def _execute_query_pipeline(
         # call below keeps the original kwargs and never sees search
         # credentials. Non-allowlisted registry fields (e.g. metadata,
         # guardrail config) are never forwarded anywhere.
-        search_kwargs: Final[dict[str, Any]] = {
-            **kwargs,
-            **{key: search_config[key] for key in _VECTOR_STORE_SEARCH_PARAMS if key in search_config},
-        }
+        allowlisted_search_params: Final[Mapping[str, Any]] = MappingProxyType(
+            {key: search_config[key] for key in _VECTOR_STORE_SEARCH_PARAMS if key in search_config}
+        )
+        search_kwargs: Final[Mapping[str, Any]] = MappingProxyType({**kwargs, **allowlisted_search_params})
         search_response: Final = await litellm.vector_stores.asearch(
             vector_store_id=retrieval_config["vector_store_id"],
             query=query_text,
@@ -351,10 +352,10 @@ async def _execute_query_pipeline(
 async def aquery(
     model: str,
     messages: list[Any],
-    retrieval_config: dict[str, Any],
+    retrieval_config: Mapping[str, Any],
     rerank: dict[str, Any] | None = None,
     stream: bool = False,
-    litellm_managed_vector_store_registry: dict[str, Any] | None = None,
+    litellm_managed_vector_store_registry: Mapping[str, Any] | None = None,
     **kwargs,
 ) -> ModelResponse:
     """
@@ -400,10 +401,10 @@ async def aquery(
 def query(
     model: str,
     messages: list[Any],
-    retrieval_config: dict[str, Any],
+    retrieval_config: Mapping[str, Any],
     rerank: dict[str, Any] | None = None,
     stream: bool = False,
-    litellm_managed_vector_store_registry: dict[str, Any] | None = None,
+    litellm_managed_vector_store_registry: Mapping[str, Any] | None = None,
     **kwargs,
 ) -> ModelResponse | Coroutine[Any, Any, ModelResponse]:
     """

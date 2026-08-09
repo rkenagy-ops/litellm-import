@@ -7,6 +7,8 @@ Provides:
 """
 
 import base64
+from collections.abc import Mapping
+from types import MappingProxyType
 from typing import Any, Final
 
 import orjson
@@ -723,9 +725,13 @@ async def rag_query(
         # retrieval_config. Connection params reach the search only through
         # the trusted managed-store registry channel below (or the proxy's
         # own server-side configuration for provider-native stores).
-        search_retrieval_config: Final[dict[str, Any]] = {
-            key: value for key, value in retrieval_config.items() if key not in _RETRIEVAL_CONFIG_CLIENT_BLOCKED_FIELDS
-        }
+        search_retrieval_config: Final[Mapping[str, Any]] = MappingProxyType(
+            {
+                key: value
+                for key, value in retrieval_config.items()
+                if key not in _RETRIEVAL_CONFIG_CLIENT_BLOCKED_FIELDS
+            }
+        )
         # Trusted registry params travel on a separate channel (never merged
         # into the client-controlled ``retrieval_config``), so client-supplied
         # credential/endpoint fields can never be forwarded to the search for
@@ -737,10 +743,12 @@ async def rag_query(
         verbose_proxy_logger.debug(
             "RAG Query - model: %s, retrieval_config: %s",
             model,
-            {
-                key: ("***" if key in _SENSITIVE_RETRIEVAL_CONFIG_FIELDS and value else value)
-                for key, value in search_retrieval_config.items()
-            },
+            MappingProxyType(
+                {
+                    key: ("***" if key in _SENSITIVE_RETRIEVAL_CONFIG_FIELDS and value else value)
+                    for key, value in search_retrieval_config.items()
+                }
+            ),
         )
 
         # Call query
