@@ -4831,7 +4831,7 @@ async def test_get_v1_model_info_allowed_names_includes_inherited_team_access_gr
     available_models = AsyncMock(return_value=["model-a"])
     monkeypatch.setattr("litellm.proxy.utils.get_available_models_for_user", available_models)
 
-    result = await proxy_server_module._get_v1_model_info_allowed_model_names(
+    result = await proxy_server_module._get_v1_model_info_allowed_model_names_with_access_groups(
         user_api_key_dict=UserAPIKeyAuth(
             api_key="sk-test",
             models=[SpecialModelNames.all_team_models.value],
@@ -4860,7 +4860,7 @@ async def test_get_v1_model_info_allowed_names_does_not_broaden_empty_access_gro
         AsyncMock(return_value=[]),
     )
 
-    result = await proxy_server_module._get_v1_model_info_allowed_model_names(
+    result = await proxy_server_module._get_v1_model_info_allowed_model_names_with_access_groups(
         user_api_key_dict=UserAPIKeyAuth(
             api_key="sk-test",
             models=[SpecialModelNames.all_team_models.value],
