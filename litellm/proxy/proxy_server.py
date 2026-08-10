@@ -13116,7 +13116,7 @@ async def _get_v1_model_info_allowed_model_names_with_access_groups(
     prisma_client: PrismaClient | None,
     user_api_key_cache: UserApiKeyCache | None,
     proxy_logging_obj: ProxyLogging | None,
-) -> set[str] | None:
+) -> set[str] | None:  # mutable-ok: preserve the existing model-filter helper contract
     fallback_allowed_models: Final = _get_v1_model_info_allowed_model_names(
         user_api_key_dict=user_api_key_dict,
         llm_router=llm_router,
