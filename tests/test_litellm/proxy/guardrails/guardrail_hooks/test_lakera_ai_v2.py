@@ -27,9 +27,7 @@ async def test_lakera_post_call_success_hook_returns_model_response_when_pii_mas
     """
     lakera_guardrail = LakeraAIGuardrail(api_key="test_key")
     mock_response = {
-        "payload": [
-            {"detector_type": "pii/email", "start": 11, "end": 26, "message_id": 1}
-        ],
+        "payload": [{"detector_type": "pii/email", "start": 11, "end": 26, "message_id": 1}],
         "flagged": True,
         "breakdown": [
             {"detector_type": "pii/email", "detected": True, "message_id": 1},
@@ -47,9 +45,7 @@ async def test_lakera_post_call_success_hook_returns_model_response_when_pii_mas
         ]
     }
 
-    with patch.object(
-        lakera_guardrail, "call_v2_guard", new_callable=AsyncMock
-    ) as mock_call:
+    with patch.object(lakera_guardrail, "call_v2_guard", new_callable=AsyncMock) as mock_call:
         mock_call.return_value = (mock_response, {})
         data = {
             "messages": [{"role": "user", "content": "Hello"}],
@@ -64,9 +60,9 @@ async def test_lakera_post_call_success_hook_returns_model_response_when_pii_mas
             response=llm_response,
         )
 
-    assert isinstance(
-        result, ModelResponse
-    ), "Must return ModelResponse so deployment hook does not discard masked response"
+    assert isinstance(result, ModelResponse), (
+        "Must return ModelResponse so deployment hook does not discard masked response"
+    )
     result_dict = result.model_dump()
     assert "[MASKED" in result_dict["choices"][0]["message"]["content"]
     assert "test@example.com" not in result_dict["choices"][0]["message"]["content"]
@@ -211,6 +207,59 @@ class TestAsyncModerationHookWiring:
         assert all(m.get("role") != "tool" for m in sent_messages)
 
 
+@pytest.mark.asyncio
+class TestAsyncPostCallSuccessHookSkipFlags:
+    async def test_excludes_system_message_from_lakera_request_when_flag_set(self):
+        guardrail = LakeraAIGuardrail(api_key="test_key", skip_system_message_in_guardrail=True)
+        data = {
+            "messages": [SYSTEM_MSG.copy(), USER_MSG.copy()],
+            "model": "gpt-3.5-turbo",
+            "metadata": {},
+        }
+        llm_response = MagicMock()
+        llm_response.model_dump.return_value = {"choices": [{"message": {"role": "assistant", "content": "hi there"}}]}
+        with patch.object(guardrail, "call_v2_guard", new_callable=AsyncMock) as mock_call:
+            mock_call.return_value = ({"flagged": False}, {})
+            await guardrail.async_post_call_success_hook(
+                data=data,
+                user_api_key_dict=UserAPIKeyAuth(api_key="test_key"),
+                response=llm_response,
+            )
+        sent_messages = mock_call.call_args.kwargs["messages"]
+        assert all(m.get("role") != "system" for m in sent_messages)
+        assert any(m.get("role") == "user" for m in sent_messages)
+
+    async def test_pii_masking_maps_back_to_correct_choice_when_system_message_skipped(self):
+        """The assistant-message slice point must track the filtered original-message
+        count, not the raw count, or masked content lands on the wrong/no choice once
+        skip filtering changes how many "original" messages precede the response."""
+        guardrail = LakeraAIGuardrail(api_key="test_key", skip_system_message_in_guardrail=True)
+        data = {
+            "messages": [SYSTEM_MSG.copy(), USER_MSG.copy()],
+            "model": "gpt-3.5-turbo",
+            "metadata": {},
+        }
+        llm_response = MagicMock()
+        llm_response.model_dump.return_value = {
+            "choices": [{"message": {"role": "assistant", "content": "my email is a@b.com"}}]
+        }
+        pii_response = {
+            "flagged": True,
+            "breakdown": [{"detector_type": "pii/email", "detected": True, "message_id": 1}],
+            "payload": [{"detector_type": "pii/email", "start": 11, "end": 19, "message_id": 1}],
+        }
+        with patch.object(guardrail, "call_v2_guard", new_callable=AsyncMock) as mock_call:
+            mock_call.return_value = (pii_response, {})
+            result = await guardrail.async_post_call_success_hook(
+                data=data,
+                user_api_key_dict=UserAPIKeyAuth(api_key="test_key"),
+                response=llm_response,
+            )
+        result_dict = result.model_dump()
+        assert "[MASKED" in result_dict["choices"][0]["message"]["content"]
+        assert "a@b.com" not in result_dict["choices"][0]["message"]["content"]
+
+
 PII_ONLY_LAKERA_RESPONSE = {
     "flagged": True,
     "breakdown": [{"detector_type": "pii/email", "detected": True, "message_id": 0}],
@@ -239,17 +288,18 @@ class TestPiiMaskingSafetyGuard:
         assert "[MASKED" in result["messages"][0]["content"]
 
     async def test_pii_only_violation_with_skipped_system_message_blocks_instead_of_masking(self):
-        guardrail = LakeraAIGuardrail(
-            api_key="test_key", on_flagged="block", skip_system_message_in_guardrail=True
-        )
+        guardrail = LakeraAIGuardrail(api_key="test_key", on_flagged="block", skip_system_message_in_guardrail=True)
         data = {
             "messages": [SYSTEM_MSG.copy(), USER_MSG.copy()],
             "model": "gpt-3.5-turbo",
             "metadata": {},
         }
-        with patch.object(guardrail, "call_v2_guard", new_callable=AsyncMock) as mock_call, patch(
-            "litellm.proxy.guardrails.guardrail_hooks.lakera_ai_v2.apply_redacted_messages_back"
-        ) as mock_apply_redacted:
+        with (
+            patch.object(guardrail, "call_v2_guard", new_callable=AsyncMock) as mock_call,
+            patch(
+                "litellm.proxy.guardrails.guardrail_hooks.lakera_ai_v2.apply_redacted_messages_back"
+            ) as mock_apply_redacted,
+        ):
             mock_call.return_value = (PII_ONLY_LAKERA_RESPONSE, {})
             with pytest.raises(HTTPException):
                 await guardrail.async_pre_call_hook(
@@ -261,17 +311,18 @@ class TestPiiMaskingSafetyGuard:
         mock_apply_redacted.assert_not_called()
 
     async def test_pii_only_violation_with_skipped_system_message_monitor_mode_does_not_mask_or_raise(self):
-        guardrail = LakeraAIGuardrail(
-            api_key="test_key", on_flagged="monitor", skip_system_message_in_guardrail=True
-        )
+        guardrail = LakeraAIGuardrail(api_key="test_key", on_flagged="monitor", skip_system_message_in_guardrail=True)
         data = {
             "messages": [SYSTEM_MSG.copy(), USER_MSG.copy()],
             "model": "gpt-3.5-turbo",
             "metadata": {},
         }
-        with patch.object(guardrail, "call_v2_guard", new_callable=AsyncMock) as mock_call, patch(
-            "litellm.proxy.guardrails.guardrail_hooks.lakera_ai_v2.apply_redacted_messages_back"
-        ) as mock_apply_redacted:
+        with (
+            patch.object(guardrail, "call_v2_guard", new_callable=AsyncMock) as mock_call,
+            patch(
+                "litellm.proxy.guardrails.guardrail_hooks.lakera_ai_v2.apply_redacted_messages_back"
+            ) as mock_apply_redacted,
+        ):
             mock_call.return_value = (PII_ONLY_LAKERA_RESPONSE, {})
             result = await guardrail.async_pre_call_hook(
                 user_api_key_dict=UserAPIKeyAuth(api_key="test_key"),
@@ -281,3 +332,31 @@ class TestPiiMaskingSafetyGuard:
             )
         mock_apply_redacted.assert_not_called()
         assert result["messages"][1]["content"] == USER_MSG["content"]
+
+    async def test_pii_only_violation_with_empty_text_message_blocks_instead_of_masking(self):
+        """build_inspection_messages drops empty-text messages before the skip filter ever
+        sees them, so messages_were_skipped alone can't detect this drop. Masking in place
+        would still overwrite data["messages"] with the (shorter) inspected list, silently
+        losing the original empty-content message from the outgoing request."""
+        guardrail = LakeraAIGuardrail(api_key="test_key", on_flagged="block")
+        empty_system_msg = {"role": "system", "content": ""}
+        data = {
+            "messages": [empty_system_msg.copy(), USER_MSG.copy()],
+            "model": "gpt-3.5-turbo",
+            "metadata": {},
+        }
+        with (
+            patch.object(guardrail, "call_v2_guard", new_callable=AsyncMock) as mock_call,
+            patch(
+                "litellm.proxy.guardrails.guardrail_hooks.lakera_ai_v2.apply_redacted_messages_back"
+            ) as mock_apply_redacted,
+        ):
+            mock_call.return_value = (PII_ONLY_LAKERA_RESPONSE, {})
+            with pytest.raises(HTTPException):
+                await guardrail.async_pre_call_hook(
+                    user_api_key_dict=UserAPIKeyAuth(api_key="test_key"),
+                    cache=MagicMock(),
+                    data=data,
+                    call_type="completion",
+                )
+        mock_apply_redacted.assert_not_called()

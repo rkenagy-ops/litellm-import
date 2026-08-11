@@ -230,14 +230,19 @@ class LakeraAIGuardrail(CustomGuardrail):
             verbose_proxy_logger.debug("Lakera AI: not running guardrail. Guardrail is disabled.")
             return data
 
+        # Raw count before build_inspection_messages drops any message with no
+        # inspectable text — needed below to detect that drop too, not just
+        # skip-flag-driven drops.
+        raw_message_count: Final = len(data.get("messages") or [])
+
         # Covers multimodal list content + Responses-API input.
-        new_messages: Final = build_inspection_messages(data)
-        if not new_messages:
+        inspection_messages: Final = build_inspection_messages(data)
+        if not inspection_messages:
             verbose_proxy_logger.warning("Lakera AI: not running guardrail. No inspectable text in data")
             return data
 
         new_messages, messages_were_skipped = self._filter_skipped_messages(
-            new_messages  # pyright: ignore[reportArgumentType]  # build_inspection_messages returns plain dicts, not typed message unions
+            inspection_messages  # pyright: ignore[reportArgumentType]  # build_inspection_messages returns plain dicts, not typed message unions
         )
         if not new_messages:
             verbose_proxy_logger.warning(
@@ -250,11 +255,15 @@ class LakeraAIGuardrail(CustomGuardrail):
         # preserve non-text parts (images, audio, …) when the original
         # content is a plain string. For multimodal/Responses-API input
         # we degrade to block-on-detect so we never silently strip image
-        # parts while attempting to redact text. The same applies when
-        # system/tool messages were skipped: masking would rewrite
-        # data["messages"] from the filtered subset, silently dropping the
-        # excluded messages from the actual outgoing request.
-        is_multimodal_input: Final = has_non_string_content(data) or messages_were_skipped
+        # parts while attempting to redact text. The same applies when any
+        # message was excluded from ``new_messages`` before masking — whether
+        # by the skip flags or by build_inspection_messages dropping a
+        # no-text message — since masking would rewrite data["messages"]
+        # from the shorter inspected list, silently dropping the excluded
+        # message from the actual outgoing request.
+        is_multimodal_input: Final = (
+            has_non_string_content(data) or messages_were_skipped or len(new_messages) < raw_message_count
+        )
 
         #########################################################
         ########## 1. Make the Lakera AI v2 guard API request ##########
@@ -315,13 +324,15 @@ class LakeraAIGuardrail(CustomGuardrail):
         if self.should_run_guardrail(data=data, event_type=event_type) is not True:
             return
 
-        new_messages: Final = build_inspection_messages(data)
-        if not new_messages:
+        raw_message_count: Final = len(data.get("messages") or [])
+
+        inspection_messages: Final = build_inspection_messages(data)
+        if not inspection_messages:
             verbose_proxy_logger.warning("Lakera AI: not running guardrail. No inspectable text in data")
             return
 
         new_messages, messages_were_skipped = self._filter_skipped_messages(
-            new_messages  # pyright: ignore[reportArgumentType]  # build_inspection_messages returns plain dicts, not typed message unions
+            inspection_messages  # pyright: ignore[reportArgumentType]  # build_inspection_messages returns plain dicts, not typed message unions
         )
         if not new_messages:
             verbose_proxy_logger.warning(
@@ -331,10 +342,14 @@ class LakeraAIGuardrail(CustomGuardrail):
             return
 
         # See ``async_pre_call_hook`` — multimodal input degrades to
-        # block-on-detect because mask-in-place would drop image parts; skipped
-        # messages degrade the same way since writing the masked (filtered)
-        # list back would drop them from the outgoing request.
-        is_multimodal_input: Final = has_non_string_content(data) or messages_were_skipped
+        # block-on-detect because mask-in-place would drop image parts; the
+        # same applies to any message excluded from ``new_messages`` before
+        # masking, whether by the skip flags or by build_inspection_messages
+        # dropping a no-text message, since writing the masked (shorter) list
+        # back would drop it from the outgoing request.
+        is_multimodal_input: Final = (
+            has_non_string_content(data) or messages_were_skipped or len(new_messages) < raw_message_count
+        )
 
         #########################################################
         ########## 1. Make the Lakera AI v2 guard API request ##########
@@ -395,6 +410,7 @@ class LakeraAIGuardrail(CustomGuardrail):
         original_messages: list[AllMessageValues] | None = data.get("messages", [])
         if original_messages is None:
             original_messages = []
+        original_messages, _ = self._filter_skipped_messages(original_messages)
 
         # Extract assistant messages from the response, keeping only role/content.
         # Track choice indices so we write masked content back to the correct choice

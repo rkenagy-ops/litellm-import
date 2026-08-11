@@ -131,7 +131,7 @@ def openai_messages_without_tool(
 
 
 def filter_messages_by_skip_flags(
-    guardrail_to_apply: Any, messages: Sequence[AllMessageValues]
+    guardrail_to_apply: object, messages: Sequence[AllMessageValues]
 ) -> tuple[list[AllMessageValues], bool]:
     system_filtered = (
         openai_messages_without_system(messages)
