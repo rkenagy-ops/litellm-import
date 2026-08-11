@@ -12,6 +12,7 @@ calculations for DB-sourced models with prompt caching pricing.
 import copy
 import os
 import sys
+from typing import Final
 
 import pytest
 
@@ -469,25 +470,28 @@ def test_register_model_router_add_deployment_custom_pricing_applies():
     )
 
     try:
-        # ``add_deployment`` runs as part of ``Router.__init__``; the
-        # registered entry must not block ``_check_provider_match`` for
-        # the deployment's provider.
+        # ``add_deployment`` runs as part of ``Router.__init__``; the custom
+        # pricing is registered under the deployment's ``model_info.id`` (the
+        # shared backend key deliberately excludes per-deployment pricing).
+        # That entry must not block ``_check_provider_match`` for the
+        # deployment's provider.
         from litellm.utils import _check_provider_match
 
-        registered_keys = [
-            k for k in (deployment_model, model_key) if k in litellm.model_cost
-        ]
-        assert registered_keys, (
-            "Router.add_deployment did not register custom pricing for "
+        registered: Final = litellm.model_cost.get("deployment-28336")
+        assert registered is not None, (
+            "Router.add_deployment did not register custom pricing under "
+            "the deployment id for "
             f"{model_key} / {deployment_model}"
         )
-        for k in registered_keys:
-            assert (
-                _check_provider_match(litellm.model_cost[k], "openai") is True
-            ), f"custom pricing for {k} was dropped by _check_provider_match"
+        assert registered["input_cost_per_token"] == 0.00042
+        assert registered["output_cost_per_token"] == 0.00084
+        assert (
+            _check_provider_match(registered, "openai") is True
+        ), "custom pricing for deployment-28336 was dropped by _check_provider_match"
     finally:
         litellm.model_cost.pop(model_key, None)
         litellm.model_cost.pop(deployment_model, None)
+        litellm.model_cost.pop("deployment-28336", None)
         del router
 
 
@@ -651,4 +655,73 @@ def test_embedding_direct_sdk_custom_pricing_still_registers_shared_key():
         assert cost == pytest.approx(10 * override_input_cost)
     finally:
         litellm.model_cost.pop(model_key, None)
+        _invalidate_model_cost_lowercase_map()
+
+
+def test_register_model_empty_payload_does_not_materialize_entry():
+    """An empty payload for a model with no built-in entry carries no
+    information, and ``register_model`` must not create a bare key for it in
+    ``litellm.model_cost``. Key existence is what cost lookup treats as
+    "mapped", so an empty entry flips ``completion_cost`` for an unmapped
+    model from a loud "model isn't mapped" error to a silent $0.0.
+    """
+    from litellm.utils import _runtime_registered_model_cost
+
+    model_key: Final = "deepinfra/fake-unmapped-model-empty-registration"
+    assert model_key not in litellm.model_cost
+    with pytest.raises(Exception, match="isn't mapped"):
+        litellm.completion_cost(model=model_key, prompt="hi", completion="there")
+
+    try:
+        litellm.register_model({model_key: {}})  # mutable-ok: registration payload under test
+
+        assert model_key not in litellm.model_cost, (
+            "register_model materialized an empty model_cost entry for an "
+            "unmapped model registered with an empty payload"
+        )
+        with pytest.raises(Exception, match="isn't mapped"):
+            litellm.completion_cost(model=model_key, prompt="hi", completion="there")
+    finally:
+        litellm.model_cost.pop(model_key, None)
+        _runtime_registered_model_cost.pop(model_key, None)
+        _invalidate_model_cost_lowercase_map()
+
+
+def test_router_init_without_pricing_keeps_unmapped_model_cost_loud():
+    """``Router.__init__`` registers every deployment's backend key through
+    ``register_model`` (``_register_deployment_in_model_cost``, shared-backend
+    path). For a deployment whose model is not in the cost map and that
+    carries no pricing or ``model_info``, that registration used to
+    materialize an empty entry — after which ``litellm.completion_cost`` for
+    the unmapped model silently returned 0.0 process-wide instead of raising,
+    even for calls that never touch the router.
+    """
+    from litellm import Router
+
+    backend_model: Final = "deepinfra/fake-unmapped-router-model-empty-reg"
+    stripped_key: Final = backend_model.split("/", 1)[1]
+    assert backend_model not in litellm.model_cost
+
+    router: Final = Router(
+        model_list=[  # mutable-ok: Router constructor payload
+            {  # mutable-ok: deployment entry under test
+                "model_name": "my-unpriced-model",
+                "litellm_params": {"model": backend_model, "api_key": "fake-key"},  # mutable-ok: deployment params
+            }
+        ]
+    )
+
+    try:
+        assert backend_model not in litellm.model_cost, (
+            "Router.__init__ materialized an empty model_cost entry for an "
+            "unmapped deployment with no pricing"
+        )
+        with pytest.raises(Exception, match="isn't mapped"):
+            litellm.completion_cost(
+                model=backend_model, prompt="hi", completion="there"
+            )
+    finally:
+        del router
+        litellm.model_cost.pop(backend_model, None)
+        litellm.model_cost.pop(stripped_key, None)
         _invalidate_model_cost_lowercase_map()
