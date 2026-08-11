@@ -4,6 +4,7 @@ import { beforeEach, describe, expect, it, vi } from "vitest";
 import { renderWithProviders } from "../../../tests/test-utils";
 import { KeyResponse } from "../key_team_helpers/key_list";
 import { getPoliciesList, getPromptsList, modelAvailableCall } from "../networking";
+import { keyTypeFromRoutes } from "./keyEditFieldNormalizers";
 import { KeyEditView } from "./key_edit_view";
 
 const can = vi.fn();
@@ -79,6 +80,12 @@ vi.mock("@/app/(dashboard)/hooks/accessGroups/useAccessGroups", () => ({
     isError: false,
   }),
 }));
+
+describe("keyTypeFromRoutes", () => {
+  it("does not label a mixed allowlist as Full Access", () => {
+    expect(keyTypeFromRoutes(["llm_api_routes", "/custom"])).toBeUndefined();
+  });
+});
 
 vi.mock("../common_components/AccessGroupSelector", () => ({
   default: ({ value = [], onChange }: { value?: string[]; onChange?: (v: string[]) => void }) => (
