@@ -101,6 +101,22 @@ def _event_hook_includes_during_call(
     return any(value == GuardrailEventHooks.during_call for value in flattened if value is not None)
 
 
+_MASKABLE_MESSAGE_KEYS: Final[frozenset[str]] = frozenset({"role", "content"})
+
+
+def _has_non_maskable_message_fields(data: dict) -> bool:
+    """True if any message in ``data["messages"]`` carries a field besides
+    role/content (e.g. tool_call_id, name, function_call). Mask-in-place
+    rewrites data["messages"] from a synthetic {role, content}-only list built
+    by build_inspection_messages, which drops every other field -- masking a
+    tool message would silently strip its tool_call_id, producing a malformed
+    outgoing request."""
+    messages: Final = data.get("messages")
+    if not isinstance(messages, list):
+        return False
+    return any(isinstance(message, dict) and set(message.keys()) - _MASKABLE_MESSAGE_KEYS for message in messages)
+
+
 class LakeraAIGuardrail(CustomGuardrail):
     @classmethod
     def get_supported_event_hooks(cls) -> list[GuardrailEventHooks]:
@@ -382,9 +398,15 @@ class LakeraAIGuardrail(CustomGuardrail):
         # by the skip flags or by build_inspection_messages dropping a
         # no-text message — since masking would rewrite data["messages"]
         # from the shorter inspected list, silently dropping the excluded
-        # message from the actual outgoing request.
+        # message from the actual outgoing request. Also degrade when any
+        # message carries fields beyond role/content (e.g. a tool message's
+        # tool_call_id), since masking would rewrite it from a role/content-only
+        # synthetic dict, silently stripping those fields.
         is_multimodal_input: Final = (
-            has_non_string_content(data) or messages_were_skipped or len(new_messages) < raw_message_count
+            has_non_string_content(data)
+            or messages_were_skipped
+            or len(new_messages) < raw_message_count
+            or _has_non_maskable_message_fields(data)
         )
 
         #########################################################
@@ -401,10 +423,19 @@ class LakeraAIGuardrail(CustomGuardrail):
         #########################################################
         if lakera_guardrail_response.get("flagged") is True:
             if self.on_flagged == "inject_system_message":
-                self.inject_advisory_message(data, self._build_advisory_message(lakera_guardrail_response))
-                verbose_proxy_logger.warning(
-                    "Lakera Guardrail: Advisory mode - violation detected, appended advisory system message"
+                advisory_delivered: Final = self.inject_advisory_message(
+                    data, self._build_advisory_message(lakera_guardrail_response)
                 )
+                if advisory_delivered:
+                    verbose_proxy_logger.warning(
+                        "Lakera Guardrail: Advisory mode - violation detected, appended advisory system message"
+                    )
+                else:
+                    # Structured Responses-API input (a list, not a plain string)
+                    # has no field this can safely append into -- degrade to
+                    # blocking rather than silently letting the flagged request
+                    # through with no advisory ever reaching the model.
+                    raise self._get_http_exception_for_blocked_guardrail(lakera_guardrail_response)
             # If only PII violations exist, mask the PII (string input only).
             elif self._is_only_pii_violation(lakera_guardrail_response) and not is_multimodal_input:
                 redacted_messages: Final = self._mask_pii_in_messages(
@@ -473,9 +504,14 @@ class LakeraAIGuardrail(CustomGuardrail):
         # same applies to any message excluded from ``new_messages`` before
         # masking, whether by the skip flags or by build_inspection_messages
         # dropping a no-text message, since writing the masked (shorter) list
-        # back would drop it from the outgoing request.
+        # back would drop it from the outgoing request; and to any message
+        # carrying fields beyond role/content, since masking would rewrite it
+        # from a role/content-only synthetic dict.
         is_multimodal_input: Final = (
-            has_non_string_content(data) or messages_were_skipped or len(new_messages) < raw_message_count
+            has_non_string_content(data)
+            or messages_were_skipped
+            or len(new_messages) < raw_message_count
+            or _has_non_maskable_message_fields(data)
         )
 
         #########################################################

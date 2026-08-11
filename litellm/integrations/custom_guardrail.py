@@ -247,7 +247,7 @@ class CustomGuardrail(CustomLogger):
         self,
         data: dict[str, Any],  # mutable-ok: caller's dict is mutated in place, matching mark_pre_call_hook_ran
         message: str,
-    ) -> None:
+    ) -> bool:
         """
         Append an advisory system message to the request in place, so the LLM
         itself can weigh a possible false-positive guardrail flag rather than
@@ -262,6 +262,16 @@ class CustomGuardrail(CustomLogger):
             data: The request data dictionary, mutated in place to append the
                 advisory message to its "messages" list and/or "input" text.
             message: The formatted advisory message to append as a system message.
+
+        Returns:
+            True if the advisory was actually written somewhere the model will
+            see it. False if ``data["input"]`` is a structured Responses-API
+            list (not a plain string) and no ``messages`` list exists either --
+            there is no field this helper can safely append into (adding a
+            ``messages`` key would be inert, since the Responses API reads only
+            ``input``), so the caller must treat this like any other case where
+            the mitigation can't land and degrade to blocking instead of
+            silently letting the flagged request through unmodified.
         """
         advisory_message: Final = {"role": "system", "content": message}
         existing_messages: Final = data.get("messages")
@@ -272,8 +282,13 @@ class CustomGuardrail(CustomLogger):
             # The Responses API reads "input", not "messages" -- appending only to
             # "messages" would leave the advisory unreachable for that endpoint.
             data["input"] = f"{existing_input}\n\n{message}"  # rebind-ok: mutates caller's dict by design
-        if not isinstance(existing_messages, list) and not isinstance(existing_input, str):
+            return True
+        if isinstance(existing_messages, list):
+            return True
+        if existing_input is None:
             data["messages"] = [advisory_message]  # rebind-ok: mutates caller's dict by design
+            return True
+        return False
 
     def raise_sensitive_data_route_exception(
         self,

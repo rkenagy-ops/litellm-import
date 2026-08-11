@@ -1229,6 +1229,31 @@ class TestInjectAdvisoryMessage:
         assert data["messages"][-1] == {"role": "system", "content": "Advisory note."}
         assert data["input"] == "hi\n\nAdvisory note."
 
+    def test_returns_true_when_delivered_to_messages_or_input(self):
+        guardrail = CustomGuardrail()
+        assert guardrail.inject_advisory_message({"messages": []}, "note") is True
+        assert guardrail.inject_advisory_message({"input": "hi"}, "note") is True
+        assert guardrail.inject_advisory_message({"model": "gpt-5-mini"}, "note") is True
+
+    def test_returns_false_and_does_not_mutate_structured_responses_api_input(self):
+        """
+        A structured Responses-API input (a list of input items, not a plain
+        string) with no "messages" key has no field this helper can safely
+        append into -- adding a "messages" key would be inert, since the
+        Responses backend reads only "input". The caller must be able to tell
+        this happened so it can degrade to blocking instead of silently
+        letting the flagged request through with no advisory delivered.
+        """
+        guardrail = CustomGuardrail()
+        structured_input = [{"role": "user", "content": [{"type": "input_text", "text": "hi"}]}]
+        data = {"model": "gpt-5-mini", "input": list(structured_input)}
+
+        delivered = guardrail.inject_advisory_message(data, "This looks suspicious.")
+
+        assert delivered is False
+        assert data["input"] == structured_input
+        assert "messages" not in data
+
 
 class TestEventTypeLogging:
     """Tests for event_type logging in guardrail information."""
