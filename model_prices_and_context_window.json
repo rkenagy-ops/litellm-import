@@ -30471,7 +30471,8 @@
         "max_tokens": 8192,
         "mode": "chat",
         "output_cost_per_token": 0.0,
-        "supports_function_calling": false
+        "supports_function_calling": false,
+        "supports_vision": false
     },
     "ollama/codegemma": {
         "input_cost_per_token": 0.0,
@@ -30480,7 +30481,9 @@
         "max_output_tokens": 8192,
         "max_tokens": 8192,
         "mode": "completion",
-        "output_cost_per_token": 0.0
+        "output_cost_per_token": 0.0,
+        "supports_vision": false,
+        "supports_function_calling": false
     },
     "ollama/codellama": {
         "input_cost_per_token": 0.0,
@@ -30489,7 +30492,9 @@
         "max_output_tokens": 4096,
         "max_tokens": 4096,
         "mode": "completion",
-        "output_cost_per_token": 0.0
+        "output_cost_per_token": 0.0,
+        "supports_vision": false,
+        "supports_function_calling": false
     },
     "ollama/deepseek-coder-v2-base": {
         "input_cost_per_token": 0.0,
@@ -30499,7 +30504,8 @@
         "max_tokens": 8192,
         "mode": "completion",
         "output_cost_per_token": 0.0,
-        "supports_function_calling": true
+        "supports_function_calling": true,
+        "supports_vision": false
     },
     "ollama/deepseek-coder-v2-instruct": {
         "input_cost_per_token": 0.0,
@@ -30509,7 +30515,8 @@
         "max_tokens": 8192,
         "mode": "chat",
         "output_cost_per_token": 0.0,
-        "supports_function_calling": true
+        "supports_function_calling": true,
+        "supports_vision": false
     },
     "ollama/deepseek-coder-v2-lite-base": {
         "input_cost_per_token": 0.0,
@@ -30519,7 +30526,8 @@
         "max_tokens": 8192,
         "mode": "completion",
         "output_cost_per_token": 0.0,
-        "supports_function_calling": true
+        "supports_function_calling": true,
+        "supports_vision": false
     },
     "ollama/deepseek-coder-v2-lite-instruct": {
         "input_cost_per_token": 0.0,
@@ -30529,7 +30537,8 @@
         "max_tokens": 8192,
         "mode": "chat",
         "output_cost_per_token": 0.0,
-        "supports_function_calling": true
+        "supports_function_calling": true,
+        "supports_vision": false
     },
     "ollama/deepseek-v3.1:671b-cloud": {
         "input_cost_per_token": 0.0,
@@ -30539,7 +30548,8 @@
         "max_tokens": 163840,
         "mode": "chat",
         "output_cost_per_token": 0.0,
-        "supports_function_calling": true
+        "supports_function_calling": true,
+        "supports_vision": false
     },
     "ollama/gpt-oss:120b-cloud": {
         "input_cost_per_token": 0.0,
@@ -30549,7 +30559,8 @@
         "max_tokens": 131072,
         "mode": "chat",
         "output_cost_per_token": 0.0,
-        "supports_function_calling": true
+        "supports_function_calling": true,
+        "supports_vision": false
     },
     "ollama/gpt-oss:20b-cloud": {
         "input_cost_per_token": 0.0,
@@ -30559,7 +30570,8 @@
         "max_tokens": 131072,
         "mode": "chat",
         "output_cost_per_token": 0.0,
-        "supports_function_calling": true
+        "supports_function_calling": true,
+        "supports_vision": false
     },
     "ollama/internlm2_5-20b-chat": {
         "input_cost_per_token": 0.0,
@@ -30569,7 +30581,8 @@
         "max_tokens": 8192,
         "mode": "chat",
         "output_cost_per_token": 0.0,
-        "supports_function_calling": true
+        "supports_function_calling": true,
+        "supports_vision": false
     },
     "ollama/llama2": {
         "input_cost_per_token": 0.0,
@@ -30578,7 +30591,9 @@
         "max_output_tokens": 4096,
         "max_tokens": 4096,
         "mode": "chat",
-        "output_cost_per_token": 0.0
+        "output_cost_per_token": 0.0,
+        "supports_vision": false,
+        "supports_function_calling": false
     },
     "ollama/llama2-uncensored": {
         "input_cost_per_token": 0.0,
@@ -30587,7 +30602,9 @@
         "max_output_tokens": 4096,
         "max_tokens": 4096,
         "mode": "completion",
-        "output_cost_per_token": 0.0
+        "output_cost_per_token": 0.0,
+        "supports_vision": false,
+        "supports_function_calling": false
     },
     "ollama/llama2:13b": {
         "input_cost_per_token": 0.0,
@@ -30596,7 +30613,9 @@
         "max_output_tokens": 4096,
         "max_tokens": 4096,
         "mode": "chat",
-        "output_cost_per_token": 0.0
+        "output_cost_per_token": 0.0,
+        "supports_vision": false,
+        "supports_function_calling": false
     },
     "ollama/llama2:70b": {
         "input_cost_per_token": 0.0,
@@ -30605,7 +30624,9 @@
         "max_output_tokens": 4096,
         "max_tokens": 4096,
         "mode": "chat",
-        "output_cost_per_token": 0.0
+        "output_cost_per_token": 0.0,
+        "supports_vision": false,
+        "supports_function_calling": false
     },
     "ollama/llama2:7b": {
         "input_cost_per_token": 0.0,
@@ -30614,7 +30635,9 @@
         "max_output_tokens": 4096,
         "max_tokens": 4096,
         "mode": "chat",
-        "output_cost_per_token": 0.0
+        "output_cost_per_token": 0.0,
+        "supports_vision": false,
+        "supports_function_calling": false
     },
     "ollama/llama3": {
         "input_cost_per_token": 0.0,
@@ -30623,7 +30646,9 @@
         "max_output_tokens": 8192,
         "max_tokens": 8192,
         "mode": "chat",
-        "output_cost_per_token": 0.0
+        "output_cost_per_token": 0.0,
+        "supports_vision": false,
+        "supports_function_calling": false
     },
     "ollama/llama3.1": {
         "input_cost_per_token": 0.0,
@@ -30633,7 +30658,8 @@
         "max_tokens": 8192,
         "mode": "chat",
         "output_cost_per_token": 0.0,
-        "supports_function_calling": true
+        "supports_function_calling": true,
+        "supports_vision": false
     },
     "ollama/llama3:70b": {
         "input_cost_per_token": 0.0,
@@ -30642,7 +30668,9 @@
         "max_output_tokens": 8192,
         "max_tokens": 8192,
         "mode": "chat",
-        "output_cost_per_token": 0.0
+        "output_cost_per_token": 0.0,
+        "supports_vision": false,
+        "supports_function_calling": false
     },
     "ollama/llama3:8b": {
         "input_cost_per_token": 0.0,
@@ -30651,7 +30679,9 @@
         "max_output_tokens": 8192,
         "max_tokens": 8192,
         "mode": "chat",
-        "output_cost_per_token": 0.0
+        "output_cost_per_token": 0.0,
+        "supports_vision": false,
+        "supports_function_calling": false
     },
     "ollama/mistral": {
         "input_cost_per_token": 0.0,
@@ -30661,7 +30691,8 @@
         "max_tokens": 8192,
         "mode": "completion",
         "output_cost_per_token": 0.0,
-        "supports_function_calling": true
+        "supports_function_calling": true,
+        "supports_vision": false
     },
     "ollama/mistral-7B-Instruct-v0.1": {
         "input_cost_per_token": 0.0,
@@ -30671,7 +30702,8 @@
         "max_tokens": 8192,
         "mode": "chat",
         "output_cost_per_token": 0.0,
-        "supports_function_calling": true
+        "supports_function_calling": true,
+        "supports_vision": false
     },
     "ollama/mistral-7B-Instruct-v0.2": {
         "input_cost_per_token": 0.0,
@@ -30681,7 +30713,8 @@
         "max_tokens": 32768,
         "mode": "chat",
         "output_cost_per_token": 0.0,
-        "supports_function_calling": true
+        "supports_function_calling": true,
+        "supports_vision": false
     },
     "ollama/mistral-large-instruct-2407": {
         "input_cost_per_token": 0.0,
@@ -30691,7 +30724,8 @@
         "max_tokens": 8192,
         "mode": "chat",
         "output_cost_per_token": 0.0,
-        "supports_function_calling": true
+        "supports_function_calling": true,
+        "supports_vision": false
     },
     "ollama/mixtral-8x22B-Instruct-v0.1": {
         "input_cost_per_token": 0.0,
@@ -30701,7 +30735,8 @@
         "max_tokens": 65536,
         "mode": "chat",
         "output_cost_per_token": 0.0,
-        "supports_function_calling": true
+        "supports_function_calling": true,
+        "supports_vision": false
     },
     "ollama/mixtral-8x7B-Instruct-v0.1": {
         "input_cost_per_token": 0.0,
@@ -30711,7 +30746,8 @@
         "max_tokens": 32768,
         "mode": "chat",
         "output_cost_per_token": 0.0,
-        "supports_function_calling": true
+        "supports_function_calling": true,
+        "supports_vision": false
     },
     "ollama/orca-mini": {
         "input_cost_per_token": 0.0,
@@ -30720,7 +30756,9 @@
         "max_output_tokens": 4096,
         "max_tokens": 4096,
         "mode": "completion",
-        "output_cost_per_token": 0.0
+        "output_cost_per_token": 0.0,
+        "supports_vision": false,
+        "supports_function_calling": false
     },
     "ollama/qwen3-coder:480b-cloud": {
         "input_cost_per_token": 0.0,
@@ -30730,7 +30768,8 @@
         "max_tokens": 262144,
         "mode": "chat",
         "output_cost_per_token": 0.0,
-        "supports_function_calling": true
+        "supports_function_calling": true,
+        "supports_vision": false
     },
     "ollama/vicuna": {
         "input_cost_per_token": 0.0,
@@ -30739,7 +30778,9 @@
         "max_output_tokens": 2048,
         "max_tokens": 2048,
         "mode": "completion",
-        "output_cost_per_token": 0.0
+        "output_cost_per_token": 0.0,
+        "supports_vision": false,
+        "supports_function_calling": false
     },
     "omni-moderation-2024-09-26": {
         "input_cost_per_token": 0.0,

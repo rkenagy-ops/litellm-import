@@ -52,6 +52,8 @@ class OllamaModelInfo(BaseLLMModelInfo):
     Returns the union of all model names.
     """
 
+    _builtin_model_cost_keys: frozenset[str] | None = None
+
     @staticmethod
     def get_api_key(api_key=None) -> str | None:
         """Get API key from environment variables or litellm configuration"""
@@ -141,6 +143,15 @@ class OllamaModelInfo(BaseLLMModelInfo):
 
     @staticmethod
     def _is_static_ollama_model(model: str) -> bool:
+        """Check if the model has a built-in cost map entry.
+
+        The Router registers every deployment into ``litellm.model_cost`` at
+        startup via ``register_model(persist_across_reloads=False)``.  These
+        registrations are NOT tracked in ``_runtime_registered_model_cost``,
+        so checking that dict is not sufficient.  Instead, we snapshot the
+        built-in cost map keys at first call and reuse the snapshot so
+        dynamically-registered entries don't pollute the "static" check.
+        """
         from litellm import model_cost
 
         stripped_model: Final = OllamaModelInfo._strip_ollama_model_prefix(model)
@@ -150,13 +161,25 @@ class OllamaModelInfo(BaseLLMModelInfo):
             "ollama/" + stripped_model,
             "ollama_chat/" + stripped_model,
         }
-        model_cost_keys: Final = {key.lower() for key in model_cost}
-        return any(name.lower() in model_cost_keys for name in potential_model_names)
+
+        if OllamaModelInfo._builtin_model_cost_keys is None:
+            OllamaModelInfo._builtin_model_cost_keys = frozenset(
+                key.lower() for key in model_cost
+            )
+        return any(name.lower() in OllamaModelInfo._builtin_model_cost_keys for name in potential_model_names)
 
     @staticmethod
     def _supports_function_calling(ollama_model_info: dict) -> bool:
+        capabilities = ollama_model_info.get("capabilities", [])
+        if isinstance(capabilities, list) and "tools" in capabilities:
+            return True
         _template: Final[str] = str(ollama_model_info.get("template", "") or "")
         return "tools" in _template.lower()
+
+    @staticmethod
+    def _supports_vision(ollama_model_info: dict) -> bool:
+        capabilities = ollama_model_info.get("capabilities", [])
+        return isinstance(capabilities, list) and "vision" in capabilities
 
     @staticmethod
     def _get_max_tokens(ollama_model_info: dict) -> int | None:
@@ -209,11 +232,12 @@ class OllamaModelInfo(BaseLLMModelInfo):
             "litellm_provider": "ollama",
             "mode": "chat",
             "supports_function_calling": self._supports_function_calling(model_info),
+            "supports_vision": self._supports_vision(model_info),
             "input_cost_per_token": 0.0,
             "output_cost_per_token": 0.0,
             "max_tokens": max_tokens,
             "max_input_tokens": max_tokens,
-            "max_output_tokens": max_tokens,
+            "max_output_tokens": None,
         }
 
     def get_model_info(
