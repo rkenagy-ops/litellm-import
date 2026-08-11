@@ -19,7 +19,7 @@ import RateLimitTypeFormItem from "../common_components/RateLimitTypeFormItem";
 import OrganizationDropdown from "../common_components/OrganizationDropdown";
 import { extractLoggingSettings, formatMetadataForDisplay, stripTagsFromMetadata } from "../key_info_utils";
 import { estimateFields, estimateRules, estimateTooltips, withNormalizedEstimates } from "./estimatedOutputTokens";
-import { canonicalBudgetDuration, keyTypeFromRoutes } from "./keyEditFieldNormalizers";
+import { canonicalBudgetDuration, exactKeyTypePresetFromRoutes, keyTypeFromRoutes } from "./keyEditFieldNormalizers";
 import { BudgetFallbacksEditor } from "../key_team_helpers/BudgetFallbacksEditor";
 import { BudgetWindowEntry, BudgetWindowsEditor } from "../key_team_helpers/BudgetWindowsEditor";
 import {
@@ -262,6 +262,16 @@ export function KeyEditView({
         [...submittedRoutesSet].every((r) => originalRoutesSet.has(r));
       if (allowedRoutesUnchanged) {
         delete values.allowed_routes;
+      } else {
+        const exactKeyTypePreset = exactKeyTypePresetFromRoutes(values.allowed_routes);
+        if (exactKeyTypePreset) {
+          values.key_type = exactKeyTypePreset;
+          // The backend derives allowed_routes from key_type. Omitting the
+          // derived routes also lets authorized non-admins use safe presets.
+          delete values.allowed_routes;
+        } else {
+          delete values.key_type;
+        }
       }
 
       if (neverExpire) {
