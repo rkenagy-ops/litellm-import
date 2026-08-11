@@ -3,6 +3,7 @@ from typing import Any, Final
 import httpx
 
 from litellm import verbose_logger
+from litellm import model_cost as _model_cost
 from litellm.llms.base_llm.chat.transformation import BaseLLMException
 
 
@@ -52,7 +53,7 @@ class OllamaModelInfo(BaseLLMModelInfo):
     Returns the union of all model names.
     """
 
-    _builtin_model_cost_keys: frozenset[str] | None = None
+    _builtin_model_cost_keys: Final = frozenset(key.lower() for key in _model_cost)
 
     @staticmethod
     def get_api_key(api_key=None) -> str | None:
@@ -148,12 +149,10 @@ class OllamaModelInfo(BaseLLMModelInfo):
         The Router registers every deployment into ``litellm.model_cost`` at
         startup via ``register_model(persist_across_reloads=False)``.  These
         registrations are NOT tracked in ``_runtime_registered_model_cost``,
-        so checking that dict is not sufficient.  Instead, we snapshot the
-        built-in cost map keys at first call and reuse the snapshot so
-        dynamically-registered entries don't pollute the "static" check.
+        so we snapshot the built-in cost map keys at import time (before the
+        Router runs) so dynamically-registered entries don't pollute the
+        "static" check.
         """
-        from litellm import model_cost
-
         stripped_model: Final = OllamaModelInfo._strip_ollama_model_prefix(model)
         potential_model_names: Final = {
             model,
@@ -161,11 +160,6 @@ class OllamaModelInfo(BaseLLMModelInfo):
             "ollama/" + stripped_model,
             "ollama_chat/" + stripped_model,
         }
-
-        if OllamaModelInfo._builtin_model_cost_keys is None:
-            OllamaModelInfo._builtin_model_cost_keys = frozenset(
-                key.lower() for key in model_cost
-            )
         return any(name.lower() in OllamaModelInfo._builtin_model_cost_keys for name in potential_model_names)
 
     @staticmethod

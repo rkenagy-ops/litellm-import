@@ -8201,11 +8201,7 @@ def get_litellm_model_info(model: dict) -> dict:
     model_to_lookup: Final = litellm_params.get("model")
     base_model: Final = config_model_info.get("base_model")
 
-    candidates: list[str] = []
-    if base_model:
-        candidates.append(base_model)
-    if model_to_lookup:
-        candidates.append(model_to_lookup)
+    candidates: Final = tuple(m for m in (base_model, model_to_lookup) if m)
 
     for candidate in candidates:
         try:
