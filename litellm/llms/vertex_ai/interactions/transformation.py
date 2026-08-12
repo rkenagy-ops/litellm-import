@@ -253,6 +253,7 @@ class VertexAIInteractionsConfig(BaseInteractionsAPIConfig):
     ) -> str:
         base_url: Final = self._get_api_base(api_base=api_base)
         project_id: Final = self._get_project_id(litellm_params=litellm_params)
+        encoded_project_id: Final = encode_url_path_segment(project_id, field_name="project_id")
         interaction_suffix: Final = (
             f"/{encode_url_path_segment(interaction_id, field_name='interaction_id')}"
             if interaction_id is not None
@@ -261,7 +262,7 @@ class VertexAIInteractionsConfig(BaseInteractionsAPIConfig):
         cancel_suffix: Final = ":cancel" if cancel else ""
         stream_suffix: Final = "?alt=sse" if stream else ""
         return (
-            f"{base_url}/{self.api_version}/projects/{project_id}/locations/global/interactions"
+            f"{base_url}/{self.api_version}/projects/{encoded_project_id}/locations/global/interactions"
             f"{interaction_suffix}{cancel_suffix}{stream_suffix}"
         )
 

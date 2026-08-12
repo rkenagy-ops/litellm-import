@@ -61,6 +61,24 @@ def test_get_complete_url_uses_global_vertex_interactions_endpoint() -> None:
     assert url == "https://aiplatform.googleapis.com/v1beta1/projects/music-project/locations/global/interactions"
 
 
+def test_get_complete_url_encodes_vertex_project_as_one_path_segment() -> None:
+    config = VertexAIInteractionsConfig(vertex_auth=FakeVertexAuth())
+
+    url = config.get_complete_url(
+        api_base=None,
+        model="lyria-3-pro-preview",
+        litellm_params={
+            "vertex_project": "victim-project/locations/global/interactions/interaction-id:cancel?ignored="
+        },
+    )
+
+    assert url == (
+        "https://aiplatform.googleapis.com/v1beta1/projects/"
+        "victim-project%2Flocations%2Fglobal%2Finteractions%2Finteraction-id%3Acancel%3Fignored%3D/"
+        "locations/global/interactions"
+    )
+
+
 def test_get_complete_url_appends_alt_sse_for_streaming() -> None:
     config = VertexAIInteractionsConfig(vertex_auth=FakeVertexAuth())
 
@@ -256,9 +274,7 @@ def test_vertex_ai_models_with_interactions_endpoint_route_to_config(
 def test_vertex_ai_interactions_routing_falls_back_to_bundled_model_map(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
-    stale_runtime_model_cost: Final = {
-        "vertex_ai/gemini-2.5-flash": {"supported_endpoints": ["/v1/chat/completions"]}
-    }
+    stale_runtime_model_cost: Final = {"vertex_ai/gemini-2.5-flash": {"supported_endpoints": ["/v1/chat/completions"]}}
     monkeypatch.setattr(litellm, "model_cost", stale_runtime_model_cost)
 
     assert isinstance(
