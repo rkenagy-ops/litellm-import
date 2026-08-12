@@ -1,11 +1,9 @@
-from typing import List, Optional, Tuple
 from unittest.mock import MagicMock
 
 import httpx
-
-import litellm
 import pytest
 
+import litellm
 from litellm.interactions.utils import get_provider_interactions_api_config
 from litellm.llms.vertex_ai.interactions.transformation import (
     VertexAIInteractionsConfig,
@@ -16,14 +14,14 @@ from litellm.types.router import GenericLiteLLMParams
 
 class FakeVertexAuth:
     def __init__(self) -> None:
-        self.calls: List[Tuple[Optional[VERTEX_CREDENTIALS_TYPES], Optional[str]]] = []
+        self.calls: list[tuple[VERTEX_CREDENTIALS_TYPES | None, str | None]] = []
 
     def get_access_token(
         self,
-        credentials: Optional[VERTEX_CREDENTIALS_TYPES],
-        project_id: Optional[str],
+        credentials: VERTEX_CREDENTIALS_TYPES | None,
+        project_id: str | None,
         _retry_reauth: bool = False,
-    ) -> Tuple[str, str]:
+    ) -> tuple[str, str]:
         self.calls.append((credentials, project_id))
         return "test-access-token", project_id or "resolved-project"
 
@@ -59,10 +57,7 @@ def test_get_complete_url_uses_global_vertex_interactions_endpoint() -> None:
         litellm_params={"vertex_project": "music-project"},
     )
 
-    assert (
-        url
-        == "https://aiplatform.googleapis.com/v1beta1/projects/music-project/locations/global/interactions"
-    )
+    assert url == "https://aiplatform.googleapis.com/v1beta1/projects/music-project/locations/global/interactions"
 
 
 def test_get_complete_url_appends_alt_sse_for_streaming() -> None:
@@ -75,10 +70,7 @@ def test_get_complete_url_appends_alt_sse_for_streaming() -> None:
         stream=True,
     )
 
-    assert (
-        url
-        == "https://private.googleapis.com/v1beta1/projects/music-project/locations/global/interactions?alt=sse"
-    )
+    assert url == "https://private.googleapis.com/v1beta1/projects/music-project/locations/global/interactions?alt=sse"
 
 
 def test_get_complete_url_reuses_project_from_params_without_second_auth_call() -> None:
@@ -96,10 +88,7 @@ def test_get_complete_url_reuses_project_from_params_without_second_auth_call() 
         litellm_params={"vertex_project": "music-project"},
     )
 
-    assert (
-        url
-        == "https://aiplatform.googleapis.com/v1beta1/projects/music-project/locations/global/interactions"
-    )
+    assert url == "https://aiplatform.googleapis.com/v1beta1/projects/music-project/locations/global/interactions"
     assert vertex_auth.calls == [(None, "music-project")]
 
 
@@ -185,9 +174,7 @@ def test_transform_request_strips_vertex_ai_prefix() -> None:
         ("vertex_ai/lyria-3-pro-preview", 0.08),
     ],
 )
-def test_transform_response_sets_lyria_generation_cost(
-    model: str, expected_cost: float
-) -> None:
+def test_transform_response_sets_lyria_generation_cost(model: str, expected_cost: float) -> None:
     config = VertexAIInteractionsConfig(vertex_auth=FakeVertexAuth())
 
     response = config.transform_response(
