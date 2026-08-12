@@ -1,10 +1,29 @@
+from functools import lru_cache
 from typing import Any, Final
 
 import httpx
 
 from litellm import verbose_logger
 from litellm import model_cost as _model_cost
+from litellm.constants import DEFAULT_MAX_LRU_CACHE_SIZE
 from litellm.llms.base_llm.chat.transformation import BaseLLMException
+
+
+@lru_cache(maxsize=DEFAULT_MAX_LRU_CACHE_SIZE)
+def _cached_ollama_show(model: str, api_base: str) -> dict[str, Any] | None:
+    """Cached Ollama /api/show lookup keyed on (model, api_base)."""
+    from litellm import module_level_client
+
+    try:
+        response: Final = module_level_client.post(
+            url=f"{api_base}/api/show",
+            json={"name": model},
+        )
+        response.raise_for_status()
+        return response.json()
+    except Exception:
+        verbose_logger.debug("OllamaError: Could not get model info.")
+        return None
 
 
 class OllamaError(BaseLLMException):
@@ -190,23 +209,12 @@ class OllamaModelInfo(BaseLLMModelInfo):
         api_base: str | None = None,
         api_key: str | None = None,
     ) -> dict[str, Any]:
-        from litellm import module_level_client
-
         model = self._strip_ollama_model_prefix(model)
-        passed_api_base: Final = api_base
         api_base = self.get_server_api_base(api_base)
-        api_key = self.get_api_key(api_key) if passed_api_base is None or api_key else None
-        headers: Final = {"Authorization": f"Bearer {api_key}"} if api_key else {}
 
-        try:
-            response: Final = module_level_client.post(
-                url=f"{api_base}/api/show",
-                json={"name": model},
-                headers=headers,
-            )
-            response.raise_for_status()
-        except Exception:
-            verbose_logger.debug("OllamaError: Could not get model info.")
+        ollama_model_info = _cached_ollama_show(model, api_base)
+
+        if ollama_model_info is None:
             return {
                 "key": model,
                 "litellm_provider": "ollama",
@@ -218,15 +226,14 @@ class OllamaModelInfo(BaseLLMModelInfo):
                 "max_output_tokens": None,
             }
 
-        model_info: Final = response.json()
-        max_tokens: Final = self._get_max_tokens(model_info)
+        max_tokens: Final = self._get_max_tokens(ollama_model_info)
 
         return {
             "key": model,
             "litellm_provider": "ollama",
             "mode": "chat",
-            "supports_function_calling": self._supports_function_calling(model_info),
-            "supports_vision": self._supports_vision(model_info),
+            "supports_function_calling": self._supports_function_calling(ollama_model_info),
+            "supports_vision": self._supports_vision(ollama_model_info),
             "input_cost_per_token": 0.0,
             "output_cost_per_token": 0.0,
             "max_tokens": max_tokens,
