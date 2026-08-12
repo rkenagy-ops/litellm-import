@@ -1,3 +1,4 @@
+from typing import Final
 from unittest.mock import MagicMock
 
 import httpx
@@ -249,6 +250,23 @@ def test_vertex_ai_models_with_interactions_endpoint_route_to_config(
             model="gemini-2.5-flash",
         )
         is None
+    )
+
+
+def test_vertex_ai_interactions_routing_falls_back_to_bundled_model_map(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    stale_runtime_model_cost: Final = {
+        "vertex_ai/gemini-2.5-flash": {"supported_endpoints": ["/v1/chat/completions"]}
+    }
+    monkeypatch.setattr(litellm, "model_cost", stale_runtime_model_cost)
+
+    assert isinstance(
+        get_provider_interactions_api_config(
+            provider="vertex_ai",
+            model="lyria-3-pro-preview",
+        ),
+        VertexAIInteractionsConfig,
     )
 
 

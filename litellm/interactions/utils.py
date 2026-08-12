@@ -70,11 +70,16 @@ def _supports_vertex_ai_interactions(model: str | None) -> bool:
         return False
 
     import litellm
+    from litellm.llms.vertex_ai.common_utils import get_vertex_ai_lyria_model_info
 
     model_key: Final = model if model.startswith("vertex_ai/") else f"vertex_ai/{model}"
     model_info: Final = litellm.model_cost.get(model_key)
     supported_endpoints: Final = model_info.get("supported_endpoints") if model_info is not None else None
-    return isinstance(supported_endpoints, list) and _VERTEX_AI_INTERACTIONS_ENDPOINT in supported_endpoints
+    if isinstance(supported_endpoints, list) and _VERTEX_AI_INTERACTIONS_ENDPOINT in supported_endpoints:
+        return True
+
+    lyria_model_info: Final = get_vertex_ai_lyria_model_info(model=model)
+    return lyria_model_info is not None and lyria_model_info["vertex_ai_audio_api"] == "lyria_interactions"
 
 
 class InteractionsAPIRequestUtils:
