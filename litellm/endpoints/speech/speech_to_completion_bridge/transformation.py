@@ -26,17 +26,20 @@ class SpeechToCompletionBridgeTransformationHandler:
                 passed_optional_params[op] = optional_params[op]
 
         if voice is not None:
-            audio_params = None
+            audio_params = None  # rebind-ok: exactly one voice-shape branch supplies the optional audio payload
             if isinstance(voice, str):
-                audio_params = {"voice": voice}
+                audio_params = {"voice": voice}  # mutable-ok: the response format is appended before dispatch
+                # rebind-ok: the branch replaces the empty optional payload with a voice payload
             elif isinstance(voice, dict):
                 from litellm.llms.vertex_ai.gemini.vertex_and_google_ai_studio_gemini import (
                     normalize_gemini_speech_config,
                 )
 
-                speech_config = voice.get("speechConfig", voice.get("speech_config", voice))
+                speech_config: Final = voice.get("speechConfig", voice.get("speech_config", voice))
                 if isinstance(speech_config, dict):
-                    audio_params = {"speech_config": normalize_gemini_speech_config(speech_config)}
+                    audio_params = {  # mutable-ok: the response format is appended before dispatch
+                        "speech_config": normalize_gemini_speech_config(speech_config)
+                    }  # rebind-ok: the branch replaces the empty optional payload with normalized speech config
             if audio_params is not None:
                 if "response_format" in optional_params:
                     audio_params["format"] = "pcm16"

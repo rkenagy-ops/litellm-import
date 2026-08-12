@@ -10397,19 +10397,23 @@ async def audio_speech(
         media_type = "audio/mpeg"  # Default for OpenAI TTS
         response_format: Final = data.get("response_format")
         if isinstance(response_format, str):
-            response_format_media_types: Final = {
-                "mp3": "audio/mpeg",
-                "opus": "audio/ogg",
-                "ogg_opus": "audio/ogg",
-                "wav": "audio/wav",
-                "pcm": "audio/wav",
-                "pcm16": "audio/wav",
-                "linear16": "audio/wav",
-                "alaw": "audio/x-alaw-basic",
-                "mulaw": "audio/basic",
-                "flac": "audio/flac",
-            }
-            media_type = response_format_media_types.get(response_format.lower(), media_type)
+            response_format_media_types: Final = MappingProxyType(
+                {
+                    "mp3": "audio/mpeg",
+                    "opus": "audio/ogg",
+                    "ogg_opus": "audio/ogg",
+                    "wav": "audio/wav",
+                    "pcm": "audio/wav",
+                    "pcm16": "audio/wav",
+                    "linear16": "audio/wav",
+                    "alaw": "audio/x-alaw-basic",
+                    "mulaw": "audio/basic",
+                    "flac": "audio/flac",
+                }
+            )
+            media_type = response_format_media_types.get(
+                response_format.lower(), media_type
+            )  # rebind-ok: the requested audio format determines the response content type
         else:
             request_model: Final = data.get("model", "")
             if isinstance(request_model, str) and litellm.utils.is_gemini_tts_model(request_model):
@@ -10438,7 +10442,7 @@ async def audio_speech(
                 param=getattr(e, "param", "None"),
                 code=getattr(e, "status_code", status.HTTP_400_BAD_REQUEST),
             )
-        error_msg = str(e)
+        error_msg: Final = str(e)
         raise ProxyException(
             message=getattr(e, "message", error_msg),
             type=getattr(e, "type", "None"),
