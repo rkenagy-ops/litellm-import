@@ -1,4 +1,4 @@
-from typing import Protocol, TypeVar
+from typing import Final, Protocol, TypeAlias, TypeVar
 from urllib.parse import urlparse
 
 import httpx
@@ -23,13 +23,18 @@ from litellm.types.llms.vertex_ai import VERTEX_CREDENTIALS_TYPES
 from litellm.types.router import GenericLiteLLMParams
 from litellm.types.utils import LlmProviders
 
-_DEFAULT_VERTEX_AI_INTERACTIONS_API_BASE = "https://aiplatform.googleapis.com"
-_TRUSTED_GOOGLE_API_HOST_SUFFIX = ".googleapis.com"
-_InteractionsResponseT = TypeVar(
-    "_InteractionsResponseT",
-    InteractionsAPIResponse,
-    InteractionsAPIStreamingResponse,
+_DEFAULT_VERTEX_AI_INTERACTIONS_API_BASE: Final = "https://aiplatform.googleapis.com"
+_TRUSTED_GOOGLE_API_HOST_SUFFIX: Final = ".googleapis.com"
+_InteractionsResponseT = (
+    TypeVar(  # rebind-ok: TypeVar declarations must use direct assignment for runtime typing semantics
+        "_InteractionsResponseT",
+        InteractionsAPIResponse,
+        InteractionsAPIStreamingResponse,
+    )
 )
+_VertexInteractionParams: TypeAlias = (
+    GenericLiteLLMParams | dict | None
+)  # mutable-ok: inherited interface accepts concrete parameter dictionaries
 
 
 class VertexAIInteractionsAuth(Protocol):
@@ -58,27 +63,30 @@ class VertexAIInteractionsConfig(BaseInteractionsAPIConfig):
     def api_version(self) -> str:
         return "v1beta1"
 
-    def get_supported_params(self, model: str) -> list[str]:
+    def get_supported_params(
+        self, model: str
+    ) -> list[str]:  # mutable-ok: the inherited provider interface returns a concrete parameter list
         return self._interactions_config.get_supported_params(model)
 
     def validate_environment(
         self,
-        headers: dict,
+        headers: dict,  # mutable-ok: the inherited provider interface accepts concrete HTTP headers
         model: str,
         litellm_params: GenericLiteLLMParams | None,
-    ) -> dict:
-        headers = headers or {}
-        headers["Content-Type"] = "application/json"
+    ) -> dict:  # mutable-ok: the inherited provider interface returns concrete HTTP headers
         access_token, _ = self._get_access_token(litellm_params=litellm_params)
-        headers["Authorization"] = f"Bearer {access_token}"
-        return headers
+        return {  # mutable-ok: the HTTP client requires a concrete header dictionary
+            **headers,
+            "Content-Type": "application/json",
+            "Authorization": f"Bearer {access_token}",
+        }
 
     def get_complete_url(
         self,
         api_base: str | None,
         model: str | None,
         agent: str | None = None,
-        litellm_params: dict | None = None,
+        litellm_params: dict | None = None,  # mutable-ok: inherited interface accepts a concrete parameter dictionary
         stream: bool | None = None,
     ) -> str:
         return self._get_interactions_url(
@@ -94,8 +102,8 @@ class VertexAIInteractionsConfig(BaseInteractionsAPIConfig):
         input: InteractionInput | None,
         optional_params: InteractionsAPIOptionalRequestParams,
         litellm_params: GenericLiteLLMParams,
-        headers: dict,
-    ) -> dict:
+        headers: dict,  # mutable-ok: inherited interface accepts concrete HTTP headers
+    ) -> dict:  # mutable-ok: inherited interface returns a concrete provider request dictionary
         return self._interactions_config.transform_request(
             model=self._get_base_model(model=model),
             agent=agent,
@@ -123,7 +131,7 @@ class VertexAIInteractionsConfig(BaseInteractionsAPIConfig):
     def transform_streaming_response(
         self,
         model: str | None,
-        parsed_chunk: dict,
+        parsed_chunk: dict,  # mutable-ok: inherited streaming interface accepts a decoded provider chunk
         logging_obj: LiteLLMLoggingObj,
     ) -> InteractionsAPIStreamingResponse:
         return self._apply_lyria_response_cost(
@@ -140,15 +148,18 @@ class VertexAIInteractionsConfig(BaseInteractionsAPIConfig):
         model: str | None,
         response: _InteractionsResponseT,
     ) -> _InteractionsResponseT:
-        model_info = get_vertex_ai_lyria_model_info(model=model) if model is not None else None
-        response_cost = (
+        model_info: Final = get_vertex_ai_lyria_model_info(model=model) if model is not None else None
+        response_cost: Final = (
             model_info.get("output_cost_per_image")
             if model_info is not None and model_info["vertex_ai_audio_api"] == "lyria_interactions"
             else None
         )
         if response_cost is None:
             return response
-        response._hidden_params = {**response._hidden_params, "response_cost": response_cost}
+        response._hidden_params = {  # mutable-ok: response metadata is a concrete dictionary  # rebind-ok: transformation attaches the computed response cost
+            **response._hidden_params,
+            "response_cost": response_cost,
+        }
         return response
 
     def transform_get_interaction_request(
@@ -156,15 +167,15 @@ class VertexAIInteractionsConfig(BaseInteractionsAPIConfig):
         interaction_id: str,
         api_base: str,
         litellm_params: GenericLiteLLMParams,
-        headers: dict,
-    ) -> tuple[str, dict]:
+        headers: dict,  # mutable-ok: inherited interface accepts concrete HTTP headers
+    ) -> tuple[str, dict]:  # mutable-ok: inherited interface returns a concrete request dictionary
         return (
             self._get_interactions_url(
                 api_base=api_base,
                 litellm_params=litellm_params,
                 interaction_id=interaction_id,
             ),
-            {},
+            {},  # mutable-ok: GET interactions has an intentionally empty concrete request body
         )
 
     def transform_get_interaction_response(
@@ -182,15 +193,15 @@ class VertexAIInteractionsConfig(BaseInteractionsAPIConfig):
         interaction_id: str,
         api_base: str,
         litellm_params: GenericLiteLLMParams,
-        headers: dict,
-    ) -> tuple[str, dict]:
+        headers: dict,  # mutable-ok: inherited interface accepts concrete HTTP headers
+    ) -> tuple[str, dict]:  # mutable-ok: inherited interface returns a concrete request dictionary
         return (
             self._get_interactions_url(
                 api_base=api_base,
                 litellm_params=litellm_params,
                 interaction_id=interaction_id,
             ),
-            {},
+            {},  # mutable-ok: DELETE interactions has an intentionally empty concrete request body
         )
 
     def transform_delete_interaction_response(
@@ -210,8 +221,8 @@ class VertexAIInteractionsConfig(BaseInteractionsAPIConfig):
         interaction_id: str,
         api_base: str,
         litellm_params: GenericLiteLLMParams,
-        headers: dict,
-    ) -> tuple[str, dict]:
+        headers: dict,  # mutable-ok: inherited interface accepts concrete HTTP headers
+    ) -> tuple[str, dict]:  # mutable-ok: inherited interface returns a concrete request dictionary
         return (
             self._get_interactions_url(
                 api_base=api_base,
@@ -219,7 +230,7 @@ class VertexAIInteractionsConfig(BaseInteractionsAPIConfig):
                 interaction_id=interaction_id,
                 cancel=True,
             ),
-            {},
+            {},  # mutable-ok: cancel interactions has an intentionally empty concrete request body
         )
 
     def transform_cancel_interaction_response(
@@ -235,31 +246,33 @@ class VertexAIInteractionsConfig(BaseInteractionsAPIConfig):
     def _get_interactions_url(
         self,
         api_base: str | None,
-        litellm_params: GenericLiteLLMParams | dict | None,
+        litellm_params: _VertexInteractionParams,
         interaction_id: str | None = None,
         cancel: bool = False,
         stream: bool | None = None,
     ) -> str:
-        base_url = self._get_api_base(api_base=api_base)
-        project_id = self._get_project_id(litellm_params=litellm_params)
-        url = f"{base_url}/{self.api_version}/projects/{project_id}/locations/global/interactions"
-        if interaction_id is not None:
-            encoded_interaction_id = encode_url_path_segment(interaction_id, field_name="interaction_id")
-            url = f"{url}/{encoded_interaction_id}"
-        if cancel:
-            url = f"{url}:cancel"
-        if stream:
-            url = f"{url}?alt=sse"
-        return url
+        base_url: Final = self._get_api_base(api_base=api_base)
+        project_id: Final = self._get_project_id(litellm_params=litellm_params)
+        interaction_suffix: Final = (
+            f"/{encode_url_path_segment(interaction_id, field_name='interaction_id')}"
+            if interaction_id is not None
+            else ""
+        )
+        cancel_suffix: Final = ":cancel" if cancel else ""
+        stream_suffix: Final = "?alt=sse" if stream else ""
+        return (
+            f"{base_url}/{self.api_version}/projects/{project_id}/locations/global/interactions"
+            f"{interaction_suffix}{cancel_suffix}{stream_suffix}"
+        )
 
     @staticmethod
     def _get_api_base(api_base: str | None) -> str:
         if api_base is None or api_base == "":
             return _DEFAULT_VERTEX_AI_INTERACTIONS_API_BASE
 
-        base_url = api_base.rstrip("/")
-        parsed_api_base = urlparse(base_url)
-        hostname = parsed_api_base.hostname
+        base_url: Final = api_base.rstrip("/")
+        parsed_api_base: Final = urlparse(base_url)
+        hostname: Final = parsed_api_base.hostname
         if (
             parsed_api_base.scheme != "https"
             or hostname is None
@@ -270,14 +283,14 @@ class VertexAIInteractionsConfig(BaseInteractionsAPIConfig):
 
     def _get_project_id(
         self,
-        litellm_params: GenericLiteLLMParams | dict | None,
+        litellm_params: _VertexInteractionParams,
     ) -> str:
-        params_dict = (
+        params_dict: Final = (
             litellm_params.model_dump(exclude_none=True)
             if isinstance(litellm_params, GenericLiteLLMParams)
-            else litellm_params or {}
+            else litellm_params
         )
-        vertex_project = VertexBase.safe_get_vertex_ai_project(params_dict)
+        vertex_project: Final = VertexBase.safe_get_vertex_ai_project(params_dict)
         if vertex_project is not None:
             return vertex_project
 
@@ -286,15 +299,15 @@ class VertexAIInteractionsConfig(BaseInteractionsAPIConfig):
 
     def _get_access_token(
         self,
-        litellm_params: GenericLiteLLMParams | dict | None,
+        litellm_params: _VertexInteractionParams,
     ) -> tuple[str, str]:
-        params_dict = (
+        params_dict: Final = (
             litellm_params.model_dump(exclude_none=True)
             if isinstance(litellm_params, GenericLiteLLMParams)
-            else litellm_params or {}
+            else litellm_params
         )
-        vertex_project = VertexBase.safe_get_vertex_ai_project(params_dict)
-        vertex_credentials = VertexBase.safe_get_vertex_ai_credentials(params_dict)
+        vertex_project: Final = VertexBase.safe_get_vertex_ai_project(params_dict)
+        vertex_credentials: Final = VertexBase.safe_get_vertex_ai_credentials(params_dict)
         return self._vertex_auth.get_access_token(
             credentials=vertex_credentials,
             project_id=vertex_project,
