@@ -8,6 +8,7 @@ from fastapi import HTTPException, status
 import litellm
 from litellm.proxy._types import UserAPIKeyAuth
 from litellm.router_utils.common_utils import _is_proxy_admin_request
+from litellm.router_utils.fallback_event_handlers import get_fallback_model_group
 
 # Client-supplied params that make the router or the call path fabricate a
 # failure or a delay instead of calling the provider. The ``mock_testing_*``
@@ -55,13 +56,44 @@ def _is_a2a_agent_model(model_name: Any) -> bool:
     return isinstance(model_name, str) and model_name.startswith("a2a/")
 
 
+def _has_available_fallback(llm_router: LitellmRouter, model_name: str, team_id: str | None) -> bool:
+    """Return whether a configured fallback has at least one unblocked deployment."""
+    fallbacks: Final = getattr(llm_router, "fallbacks", None)
+    if not isinstance(fallbacks, list):
+        return False
+
+    fallback_model_group, generic_fallback_idx = get_fallback_model_group(fallbacks=fallbacks, model_group=model_name)
+    generic_fallback: Final = (
+        fallbacks[generic_fallback_idx].get("*")
+        if generic_fallback_idx is not None and isinstance(fallbacks[generic_fallback_idx].get("*"), list)
+        else None
+    )
+    resolved_fallback_model_group: Final = (
+        fallback_model_group if fallback_model_group is not None else generic_fallback
+    )
+
+    if not isinstance(resolved_fallback_model_group, list):
+        return False
+
+    return any(
+        any(
+            (deployment.get("model_info") or {}).get("blocked") is not True
+            for deployment in (llm_router.get_model_list(model_name=fallback_model, team_id=team_id) or [])
+        )
+        for fallback_model in resolved_fallback_model_group
+        if isinstance(fallback_model, str)
+    )
+
+
 def _raise_if_model_fully_blocked(llm_router: LitellmRouter, model_name: Any, team_id: str | None) -> None:
     if not isinstance(model_name, str) or not model_name:
         return
     if not isinstance(llm_router, litellm.Router):
         return
     deployments: Final = llm_router.get_model_list(model_name=model_name, team_id=team_id) or []
-    if llm_router._are_all_deployments_blocked(deployments):
+    if llm_router._are_all_deployments_blocked(deployments) and not _has_available_fallback(
+        llm_router=llm_router, model_name=model_name, team_id=team_id
+    ):
         raise litellm.PermissionDeniedError(
             message="Model is blocked",
             model=model_name,
