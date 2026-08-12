@@ -30,7 +30,7 @@ class SpeechToCompletionBridgeTransformationHandler:
             if isinstance(voice, str):
                 audio_params = {"voice": voice}  # mutable-ok: the response format is appended before dispatch
                 # rebind-ok: the branch replaces the empty optional payload with a voice payload
-            elif isinstance(voice, dict):
+            else:
                 from litellm.llms.vertex_ai.gemini.vertex_and_google_ai_studio_gemini import (
                     normalize_gemini_speech_config,
                 )
