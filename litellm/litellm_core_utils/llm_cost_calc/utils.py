@@ -749,7 +749,7 @@ def _get_uncached_prompt_token_details(
         )
 
     total_details = text_tokens + cache_hit_tokens + audio_tokens + cache_creation_tokens + image_tokens + video_tokens
-    has_double_counting = cache_hit_tokens > 0 and total_details > usage.prompt_tokens
+    has_double_counting = (cache_hit_tokens > 0 or cache_creation_tokens > 0) and total_details > usage.prompt_tokens
     if (text_tokens == 0 and prompt_tokens_details["image_count"] == 0) or has_double_counting:
         inferred_text_tokens = max(
             usage.prompt_tokens - cache_hit_tokens - audio_tokens - cache_creation_tokens - image_tokens - video_tokens,
