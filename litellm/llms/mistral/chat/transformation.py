@@ -93,10 +93,7 @@ class MistralConfig(OpenAIGPTConfig):
         if "magistral" in normalized:
             return True
 
-        return (
-            "mistral-medium-3-5" in normalized
-            or "mistral-small-latest" in normalized
-        )
+        return "mistral-medium-3-5" in normalized or "mistral-small-latest" in normalized
 
     def get_supported_openai_params(self, model: str) -> list[str]:
         supported_params: Final = [
@@ -545,7 +542,8 @@ class MistralConfig(OpenAIGPTConfig):
         """
         # Add reasoning system prompt if needed for Mistral reasoning models
         if self._is_mistral_reasoning_model(model) and optional_params.get(
-            "_add_reasoning_prompt", False
+            "_add_reasoning_prompt",
+            False,
         ):
             messages = self._add_reasoning_system_prompt_if_needed(messages, optional_params)
 
