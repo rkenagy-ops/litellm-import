@@ -174,6 +174,25 @@ class CheckBatchCost:
         if prom_logger is not None:
             prom_logger.record_check_batch_cost_error(error_type)
 
+    async def _mark_batch_processed(self, job: "LiteLLM_ManagedObjectTable") -> None:
+        """Retire a job that cannot make progress without changing its result status."""
+        if not self._has_batch_processed_column:
+            return
+        await self.prisma_client.db.litellm_managedobjecttable.update(
+            where={"id": job.id}, data={"batch_processed": True}
+        )
+
+    @staticmethod
+    def _is_permanent_routing_failure(job: "LiteLLM_ManagedObjectTable") -> bool:
+        """A decoded unified id without a model id can never become routable."""
+        from litellm.proxy.openai_files_endpoints.common_utils import (
+            _is_base64_encoded_unified_file_id,
+            get_model_id_from_unified_batch_id,
+        )
+
+        decoded = _is_base64_encoded_unified_file_id(job.unified_object_id)
+        return bool(decoded and get_model_id_from_unified_batch_id(decoded) is None)
+
     def _resolve_job_routing(
         self,
         job: "LiteLLM_ManagedObjectTable",
@@ -645,6 +664,13 @@ class CheckBatchCost:
         for job in jobs:
             routing = self._resolve_job_routing(job, prom_logger)
             if routing is None:
+                if self._is_permanent_routing_failure(job):
+                    try:
+                        await self._mark_batch_processed(job)
+                    except Exception as db_err:
+                        verbose_proxy_logger.warning(
+                            f"CheckBatchCost: failed to retire unroutable job {job.id}: {db_err}"
+                        )
                 continue
             model_id, batch_id = routing
 
@@ -667,6 +693,14 @@ class CheckBatchCost:
                 )
                 if prom_logger:
                     prom_logger.record_check_batch_cost_error("provider_retrieval_error")
+                error_text = str(e).lower()
+                if "404" in error_text or "not_found" in error_text or "not found" in error_text:
+                    try:
+                        await self._mark_batch_processed(job)
+                    except Exception as db_err:
+                        verbose_proxy_logger.warning(
+                            f"CheckBatchCost: failed to retire missing provider job {job.id}: {db_err}"
+                        )
                 continue
 
             ## RETRIEVE THE BATCH JOB OUTPUT FILE
