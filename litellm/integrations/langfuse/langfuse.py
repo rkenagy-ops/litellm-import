@@ -2,8 +2,10 @@
 #    On success, logs events to Langfuse
 import os
 import traceback
-from collections.abc import Callable
+from collections.abc import Callable, Mapping
 from datetime import datetime
+from importlib.metadata import version
+from types import MappingProxyType
 from typing import TYPE_CHECKING, Any, Final, cast
 
 from packaging.version import Version
@@ -37,10 +39,12 @@ from litellm.types.utils import (
 )
 
 if TYPE_CHECKING:
-    from langfuse.client import Langfuse, StatefulTraceClient
+    from langfuse import Langfuse
+    from opentelemetry.context import Context
 
     from litellm.litellm_core_utils.litellm_logging import DynamicLoggingCache
 else:
+    Context = Any
     DynamicLoggingCache = Any
     StatefulTraceClient = Any
     Langfuse = Any
@@ -75,6 +79,67 @@ def _extract_cache_read_input_tokens(usage_obj) -> int:
     return cache_read_input_tokens
 
 
+MINIMUM_LANGFUSE_VERSION: Final = "4.7"
+UNSUPPORTED_LANGFUSE_VERSION: Final = "5"
+
+
+def installed_langfuse_version() -> str:
+    """Only ``importlib.metadata`` reads correctly on every major.
+
+    ``langfuse.version`` was removed in v4, ``langfuse.__version__`` does not
+    exist in v3, and in v2 it reports a different value from the distribution
+    that is actually installed.
+    """
+    return version("langfuse")
+
+
+def _raise_if_unsupported_langfuse_version(installed_version: str) -> None:
+    """Fail at logger construction rather than dropping every event at request time.
+
+    v4 moved the callback onto OpenTelemetry, so on an older SDK the import of
+    `propagate_attributes` raises inside the per-request handler and the broad
+    except there turns it into silent total data loss.
+    """
+    if Version(MINIMUM_LANGFUSE_VERSION) <= Version(installed_version) < Version(UNSUPPORTED_LANGFUSE_VERSION):
+        return
+    raise ImportError(
+        f"\033[91mlitellm requires langfuse>={MINIMUM_LANGFUSE_VERSION},<{UNSUPPORTED_LANGFUSE_VERSION} for the "
+        f"'langfuse' callback, but {installed_version} is installed. Run "
+        f"'pip install \"langfuse>={MINIMUM_LANGFUSE_VERSION},<{UNSUPPORTED_LANGFUSE_VERSION}\"' to upgrade, or use "
+        f"the 'langfuse_otel' callback, which does not depend on the langfuse SDK\033[0m"
+    )
+
+
+_PROPAGATED_TRACE_KEYS: Final = MappingProxyType(
+    {"name": "trace_name", "user_id": "user_id", "session_id": "session_id", "version": "version", "tags": "tags"}
+)
+_GENERATION_ONLY_KEYS: Final = frozenset(
+    {"id", "start_time", "end_time", "parent_observation_id", "usage", "name", "version"}
+)
+
+
+def _trace_attributes_for_propagation(trace_params: Mapping[str, object]) -> Mapping[str, object]:
+    """Trace-level fields in v4 are propagated onto the observations, not set on a trace object."""
+    return MappingProxyType(
+        {
+            propagated: trace_params[key]
+            for key, propagated in _PROPAGATED_TRACE_KEYS.items()
+            if trace_params.get(key) is not None
+        }
+    )
+
+
+def _generation_attributes(generation_params: Mapping[str, object]) -> Mapping[str, object]:
+    """Drop what the v4 wrapper cannot take: ids it generates, and timings set on the span itself.
+
+    ``usage`` is the v2 shape that v4 replaced with ``usage_details``, which the
+    caller already builds alongside it.
+    """
+    return MappingProxyType(
+        {key: value for key, value in generation_params.items() if key not in _GENERATION_ONLY_KEYS}
+    )
+
+
 def resolve_langfuse_credentials(
     langfuse_public_key=None,
     langfuse_secret=None,
@@ -105,12 +170,14 @@ class LangFuseLogger:
         allow_env_credentials: bool = True,
     ):
         try:
-            import langfuse
             from langfuse import Langfuse
         except Exception as e:
             raise Exception(
                 f"\033[91mLangfuse not installed, try running 'pip install langfuse' to fix this error: {e}\n{traceback.format_exc()}\033[0m"
             )
+        self.langfuse_sdk_version: str = installed_langfuse_version()
+        _raise_if_unsupported_langfuse_version(self.langfuse_sdk_version)
+
         self.public_key, self.secret_key, self.langfuse_host = resolve_langfuse_credentials(
             langfuse_public_key=langfuse_public_key,
             langfuse_secret=langfuse_secret,
@@ -141,10 +208,6 @@ class LangFuseLogger:
             "flush_interval": self.langfuse_flush_interval,  # flush interval in seconds
             "httpx_client": self.langfuse_client,
         }
-        self.langfuse_sdk_version: str = langfuse.version.__version__
-
-        if Version(self.langfuse_sdk_version) >= Version("2.6.0"):
-            parameters["sdk_integration"] = "litellm"
         self.Langfuse: Langfuse = self.safe_init_langfuse_client(parameters)
 
         # set the current langfuse project id in the environ
@@ -154,7 +217,7 @@ class LangFuseLogger:
             verbose_logger.debug("Langfuse Mock: Using mock project ID")
         else:
             try:
-                project_id = self.Langfuse.client.projects.get().data[0].id
+                project_id = self.Langfuse.api.projects.get().data[0].id
                 os.environ["LANGFUSE_PROJECT_ID"] = project_id
             except Exception:
                 project_id = None
@@ -193,7 +256,23 @@ class LangFuseLogger:
             raise Exception(
                 f"Max langfuse clients reached: {litellm.initialized_langfuse_clients} is greater than {MAX_LANGFUSE_INITIALIZED_CLIENTS}"
             )
-        langfuse_client: Final = Langfuse(**parameters)
+        from litellm.integrations.langfuse.langfuse_sdk import (
+            build_isolated_tracer_provider,
+            evict_stale_langfuse_resources,
+        )
+
+        evict_stale_langfuse_resources(
+            public_key=parameters.get("public_key"),
+            secret_key=parameters.get("secret_key"),
+            base_url=parameters.get("host"),
+        )
+        langfuse_client: Final = Langfuse(
+            **parameters,
+            tracer_provider=build_isolated_tracer_provider(
+                environment=os.getenv("LANGFUSE_TRACING_ENVIRONMENT"),
+                release=parameters.get("release"),
+            ),
+        )
         litellm.initialized_langfuse_clients += 1
         verbose_logger.debug("Created langfuse client number %s", litellm.initialized_langfuse_clients)
         return langfuse_client
@@ -294,33 +373,20 @@ class LangFuseLogger:
             verbose_logger.debug("OUTPUT IN LANGFUSE: %s; original: %s", output, response_obj)
             trace_id = None
             generation_id = None
-            if self._is_langfuse_v2():
-                trace_id, generation_id = self._log_langfuse_v2(
-                    user_id=user_id,
-                    metadata=metadata,
-                    litellm_params=litellm_params,
-                    output=output,
-                    start_time=start_time,
-                    end_time=end_time,
-                    kwargs=kwargs,
-                    optional_params=optional_params,
-                    input=input,
-                    response_obj=response_obj,
-                    level=level,
-                    litellm_call_id=litellm_call_id,
-                )
-            elif response_obj is not None:
-                self._log_langfuse_v1(
-                    user_id=user_id,
-                    metadata=metadata,
-                    output=output,
-                    start_time=start_time,
-                    end_time=end_time,
-                    kwargs=kwargs,
-                    optional_params=optional_params,
-                    input=input,
-                    response_obj=response_obj,
-                )
+            trace_id, generation_id = self._log_langfuse_v2(
+                user_id=user_id,
+                metadata=metadata,
+                litellm_params=litellm_params,
+                output=output,
+                start_time=start_time,
+                end_time=end_time,
+                kwargs=kwargs,
+                optional_params=optional_params,
+                input=input,
+                response_obj=response_obj,
+                level=level,
+                litellm_call_id=litellm_call_id,
+            )
             verbose_logger.debug("Langfuse Layer Logging - final response object: %s", response_obj)
             verbose_logger.info("Langfuse Layer Logging - logging success")
 
@@ -415,58 +481,6 @@ class LangFuseLogger:
 
         This approach does not impact latency and runs in the background
         """
-
-    def _is_langfuse_v2(self):
-        import langfuse
-
-        return Version(langfuse.version.__version__) >= Version("2.0.0")
-
-    def _log_langfuse_v1(
-        self,
-        user_id,
-        metadata,
-        output,
-        start_time,
-        end_time,
-        kwargs,
-        optional_params,
-        input,
-        response_obj,
-    ):
-        from langfuse.model import CreateGeneration, CreateTrace
-
-        verbose_logger.warning(
-            "Please upgrade langfuse to v2.0.0 or higher: https://github.com/langfuse/langfuse-python/releases/tag/v2.0.1"
-        )
-
-        trace: Final = self.Langfuse.trace(
-            CreateTrace(
-                name=metadata.get("generation_name", "litellm-completion"),
-                input=input,
-                output=output,
-                userId=user_id,
-            )
-        )
-
-        custom_llm_provider: Final = cast(str | None, kwargs.get("custom_llm_provider"))
-        model_name: Final = reconstruct_model_name(kwargs.get("model", ""), custom_llm_provider, metadata)
-
-        trace.generation(
-            CreateGeneration(
-                name=metadata.get("generation_name", "litellm-completion"),
-                startTime=start_time,
-                endTime=end_time,
-                model=model_name,
-                modelParameters=optional_params,
-                prompt=input,
-                completion=output,
-                usage={
-                    "prompt_tokens": response_obj.usage.prompt_tokens,
-                    "completion_tokens": response_obj.usage.completion_tokens,
-                },
-                metadata=metadata,
-            )
-        )
 
     def _log_langfuse_v2(
         self,
@@ -669,20 +683,10 @@ class LangFuseLogger:
                         if key.lower() not in ["authorization", "cookie", "referer"]:
                             clean_headers[key] = value
 
-            trace: Final[StatefulTraceClient] = self.Langfuse.trace(**trace_params)
-
-            # Log provider specific information as a span
-            log_provider_specific_information_as_span(trace, clean_metadata)
-
-            # Log guardrail information as a span
-            self._log_guardrail_information_as_span(
-                trace=trace,
-                standard_logging_object=standard_logging_object,
-            )
-
             generation_id = None
             usage = None
             usage_details = None
+            cost_details = None
             if response_obj is not None:
                 if hasattr(response_obj, "id") and response_obj.get("id", None) is not None:
                     generation_id = litellm.utils.get_logging_id(start_time, response_obj)
@@ -701,8 +705,9 @@ class LangFuseLogger:
                     usage = {
                         "prompt_tokens": prompt_tokens,
                         "completion_tokens": completion_tokens,
-                        "total_cost": cost if self._supports_costs() else None,
+                        "total_cost": cost,
                     }
+                    cost_details = {"total": cost} if isinstance(cost, (int, float)) else None
                     # According to langfuse documentation: "the input value must be reduced by the number of cache_read_input_tokens"
                     input_tokens: Final = prompt_tokens - cache_read_input_tokens
                     usage_details = LangfuseUsageDetails(
@@ -745,7 +750,9 @@ class LangFuseLogger:
                 "output": output if not mask_output else "redacted-by-litellm",
                 "usage": usage,
                 "usage_details": usage_details,
-                "metadata": log_requester_metadata(clean_metadata),
+                "cost_details": cost_details,
+                # mutable-ok: langfuse serializes this payload, a proxy is not json-encodable
+                "metadata": {**(trace_params.get("metadata") or {}), **log_requester_metadata(clean_metadata)},
                 "level": level,
                 "version": clean_metadata.pop("version", None),
             }
@@ -764,23 +771,45 @@ class LangFuseLogger:
             if output is not None and isinstance(output, str) and level == "ERROR":
                 generation_params["status_message"] = output
 
-            if self._supports_completion_start_time():
-                generation_params["completion_start_time"] = kwargs.get("completion_start_time", None)
+            generation_params["completion_start_time"] = kwargs.get("completion_start_time", None)
 
-            generation_client: Final = trace.generation(**generation_params)
+            # langfuse ships in the proxy-runtime extra, so this module must import cleanly without it
+            from litellm.integrations.langfuse.langfuse_sdk import (
+                open_trace_context,
+                propagate_attributes,
+                resolve_observation_id,
+                resolve_trace_id,
+                start_generation,
+                to_unix_nanos,
+            )
 
-            # Return the trace_id we set (which should be litellm_call_id when no explicit trace_id provided)
-            # We explicitly set trace_id in trace_params["id"], so langfuse should use it
-            # Verify langfuse accepted our trace_id; if it differs, log a warning but still return our intended value
-            # to match expected test behavior
-            if hasattr(generation_client, "trace_id") and generation_client.trace_id:
-                if generation_client.trace_id != trace_id:
-                    verbose_logger.warning(
-                        "Langfuse trace_id mismatch: set %s, but langfuse returned %s. Using our intended trace_id for consistency.",
-                        trace_id,
-                        generation_client.trace_id,
-                    )
-            return trace_id, generation_id
+            resolved_trace_id: Final = resolve_trace_id(trace_id)
+
+            with propagate_attributes(**_trace_attributes_for_propagation(trace_params)):
+                trace_context, claim_trace_root = open_trace_context(
+                    client=self.Langfuse,
+                    trace_id=resolved_trace_id,
+                    parent_observation_id=resolve_observation_id(parent_observation_id),
+                )
+                log_provider_specific_information_as_span(
+                    client=self.Langfuse, context=trace_context, clean_metadata=clean_metadata
+                )
+                self._log_guardrail_information_as_span(
+                    client=self.Langfuse,
+                    context=trace_context,
+                    standard_logging_object=standard_logging_object,
+                )
+                start_generation(
+                    client=self.Langfuse,
+                    context=trace_context,
+                    name=generation_params.pop("name"),
+                    start_time=start_time,
+                    claim_trace_root=claim_trace_root,
+                    release=trace_params.get("release"),
+                    attributes=_generation_attributes(generation_params),
+                ).end(end_time=to_unix_nanos(end_time))
+
+            return resolved_trace_id, generation_id
         except Exception:
             verbose_logger.error("Langfuse Layer Error - %s", traceback.format_exc())
             return None, None
@@ -920,7 +949,8 @@ class LangFuseLogger:
 
     def _log_guardrail_information_as_span(
         self,
-        trace: StatefulTraceClient,
+        client: "Langfuse",
+        context: "Context",
         standard_logging_object: StandardLoggingPayload | None,
     ):
         """
@@ -942,6 +972,8 @@ class LangFuseLogger:
             )
             return
 
+        from litellm.integrations.langfuse.langfuse_sdk import start_child_span, to_unix_nanos
+
         for guardrail_entry in guardrail_information:
             if not isinstance(guardrail_entry, dict):
                 verbose_logger.debug(
@@ -950,21 +982,24 @@ class LangFuseLogger:
                 )
                 continue
 
-            span = trace.span(
+            span = start_child_span(
+                client=client,
+                context=context,
                 name="guardrail",
-                input=guardrail_entry.get("guardrail_request", None),
-                output=guardrail_entry.get("guardrail_response", None),
-                metadata={
-                    "guardrail_name": guardrail_entry.get("guardrail_name", None),
-                    "guardrail_mode": guardrail_entry.get("guardrail_mode", None),
-                    "guardrail_masked_entity_count": guardrail_entry.get("masked_entity_count", None),
-                },
                 start_time=guardrail_entry.get("start_time", None),
-                end_time=guardrail_entry.get("end_time", None),
+                attributes={  # mutable-ok: langfuse serializes this payload, a proxy is not json-encodable
+                    "input": guardrail_entry.get("guardrail_request", None),
+                    "output": guardrail_entry.get("guardrail_response", None),
+                    "metadata": {
+                        "guardrail_name": guardrail_entry.get("guardrail_name", None),
+                        "guardrail_mode": guardrail_entry.get("guardrail_mode", None),
+                        "guardrail_masked_entity_count": guardrail_entry.get("masked_entity_count", None),
+                    },
+                },
             )
 
             verbose_logger.debug("Logged guardrail information as span: %s", span)
-            span.end()
+            span.end(end_time=to_unix_nanos(guardrail_entry.get("end_time", None)))
 
 
 def _add_prompt_to_generation_params(
@@ -1041,8 +1076,10 @@ def _add_prompt_to_generation_params(
 
 
 def log_provider_specific_information_as_span(
-    trace,
-    clean_metadata,
+    *,
+    client: "Langfuse",
+    context: "Context",
+    clean_metadata: Mapping[str, object],
 ):
     """
     Logs provider-specific information as spans.
@@ -1066,20 +1103,28 @@ def log_provider_specific_information_as_span(
             for elem in vertex_ai_grounding_metadata:
                 if isinstance(elem, dict):
                     for key, value in elem.items():
-                        trace.span(
-                            name=key,
-                            input=value,
-                        )
+                        _end_grounding_span(client=client, context=context, name=key, value=value)
                 else:
-                    trace.span(
-                        name="vertex_ai_grounding_metadata",
-                        input=elem,
-                    )
+                    _end_grounding_span(client=client, context=context, name="vertex_ai_grounding_metadata", value=elem)
         else:
-            trace.span(
+            _end_grounding_span(
+                client=client,
+                context=context,
                 name="vertex_ai_grounding_metadata",
-                input=vertex_ai_grounding_metadata,
+                value=vertex_ai_grounding_metadata,
             )
+
+
+def _end_grounding_span(*, client: "Langfuse", context: "Context", name: str, value: object) -> None:
+    from litellm.integrations.langfuse.langfuse_sdk import start_child_span
+
+    start_child_span(
+        client=client,
+        context=context,
+        name=name,
+        start_time=None,
+        attributes={"input": value},  # mutable-ok: langfuse serializes this payload
+    ).end()
 
 
 def log_requester_metadata(clean_metadata: dict):
