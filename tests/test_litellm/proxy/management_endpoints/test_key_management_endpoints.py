@@ -11580,7 +11580,6 @@ def _make_regenerate_existing_key():
 async def test_execute_virtual_key_regeneration_rejects_preset_over_custom_routes(
     key_type,
 ):
-    """A non-admin regeneration preset must preserve a custom route allowlist."""
     from litellm.proxy._types import RegenerateKeyRequest
     from litellm.proxy.management_endpoints.key_management_endpoints import (
         _execute_virtual_key_regeneration,
@@ -11613,7 +11612,6 @@ async def test_execute_virtual_key_regeneration_rejects_preset_over_custom_route
 
 @pytest.mark.asyncio
 async def test_regenerate_rejects_route_transition_before_recording_deletion():
-    """A rejected regeneration must not create a deleted-key history row."""
     from litellm.proxy._types import RegenerateKeyRequest
     from litellm.proxy.management_endpoints.key_management_endpoints import (
         regenerate_key_fn,
@@ -12307,7 +12305,6 @@ class TestAllowedRoutesCallerPermission:
     async def test_non_admin_update_key_rejects_preset_over_custom_routes(
         self, key_type
     ):
-        """A preset must not replace an admin-defined route allowlist."""
         from types import SimpleNamespace
 
         from litellm.proxy.management_endpoints.key_management_endpoints import (
@@ -12343,7 +12340,6 @@ class TestAllowedRoutesCallerPermission:
 
     @pytest.mark.asyncio
     async def test_regenerate_key_omitting_key_type_preserves_classification(self):
-        """Regeneration must not materialize the request model's default key type."""
         from types import SimpleNamespace
 
         from litellm.proxy._types import RegenerateKeyRequest
@@ -12390,7 +12386,6 @@ class TestAllowedRoutesCallerPermission:
         self,
         data: UpdateKeyRequest,
     ):
-        """An explicit default preset must remove the stored route restriction."""
         from types import SimpleNamespace
 
         from litellm.proxy.management_endpoints.key_management_endpoints import (
@@ -12421,7 +12416,6 @@ class TestAllowedRoutesCallerPermission:
         self,
         key_type,
     ):
-        """The key_type-only payload cannot clear an admin-defined allowlist."""
         from types import SimpleNamespace
 
         from litellm.proxy.management_endpoints.key_management_endpoints import (
