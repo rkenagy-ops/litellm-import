@@ -9,6 +9,17 @@ import NotificationsManager from "@/components/molecules/notifications_manager";
 const isPlainObject = (value: unknown): value is Record<string, any> =>
   typeof value === "object" && value !== null && !Array.isArray(value);
 
+// JSON Schema allows "type" to be an array (e.g. ["string", "null"]) for a nullable field, the
+// shape Pydantic's model_json_schema() emits for Optional[str] / str | None. Every branch below
+// that decides a widget or a value conversion from a property's type needs the single effective
+// (non-null) type, not the raw field verbatim.
+function resolveSchemaType(type: InputSchemaProperty["type"] | undefined): string | undefined {
+  if (Array.isArray(type)) {
+    return type.find((t) => t !== "null") ?? type[0];
+  }
+  return type;
+}
+
 function buildArrayItems(items?: InputSchemaProperty | InputSchemaProperty[]): any[] {
   if (!items) {
     return [];
@@ -32,8 +43,9 @@ function buildDefaultValue(prop?: InputSchemaProperty, overrideDefault?: any): a
   }
 
   const effectiveDefault = overrideDefault !== undefined ? overrideDefault : prop.default;
+  const effectiveType = resolveSchemaType(prop.type);
 
-  if (prop.type === "object") {
+  if (effectiveType === "object") {
     const base = isPlainObject(effectiveDefault) ? { ...effectiveDefault } : {};
 
     if (prop.properties) {
@@ -45,7 +57,7 @@ function buildDefaultValue(prop?: InputSchemaProperty, overrideDefault?: any): a
     return base;
   }
 
-  if (prop.type === "array") {
+  if (effectiveType === "array") {
     if (Array.isArray(effectiveDefault)) {
       const itemSchema = prop.items;
       if (!itemSchema) {
@@ -78,7 +90,7 @@ function buildDefaultValue(prop?: InputSchemaProperty, overrideDefault?: any): a
     return effectiveDefault;
   }
 
-  switch (prop.type) {
+  switch (effectiveType) {
     case "integer":
     case "number":
       return 0;
@@ -92,8 +104,9 @@ function buildDefaultValue(prop?: InputSchemaProperty, overrideDefault?: any): a
 
 const getInitialValueForField = (prop: InputSchemaProperty): any => {
   const defaultValue = buildDefaultValue(prop);
-  if (prop.type === "object" || prop.type === "array") {
-    const fallback = prop.type === "array" ? [] : {};
+  const effectiveType = resolveSchemaType(prop.type);
+  if (effectiveType === "object" || effectiveType === "array") {
+    const fallback = effectiveType === "array" ? [] : {};
     return JSON.stringify(defaultValue ?? fallback, null, 2);
   }
   return defaultValue;
@@ -142,7 +155,7 @@ export function ToolTestPanel({
     if (
       schema.properties &&
       schema.properties.params &&
-      schema.properties.params.type === "object" &&
+      resolveSchemaType(schema.properties.params.type) === "object" &&
       schema.properties.params.properties
     ) {
       // This is a nested params structure, extract the actual parameters
@@ -184,7 +197,8 @@ export function ToolTestPanel({
       // Strip leading/trailing whitespace from string inputs before submitting
       const normalizedValue = typeof value === "string" ? value.trim() : value;
       if (prop && normalizedValue !== null && normalizedValue !== undefined && normalizedValue !== "") {
-        switch (prop.type) {
+        const effectiveType = resolveSchemaType(prop.type);
+        switch (effectiveType) {
           case "boolean":
             convertedValues[key] = normalizedValue === "true" || normalizedValue === true;
             break;
@@ -193,7 +207,7 @@ export function ToolTestPanel({
             const numericValue = Number(normalizedValue);
             convertedValues[key] = Number.isNaN(numericValue)
               ? normalizedValue
-              : prop.type === "integer"
+              : effectiveType === "integer"
                 ? Math.trunc(numericValue)
                 : numericValue;
             break;
@@ -203,9 +217,9 @@ export function ToolTestPanel({
             try {
               const parsed = typeof normalizedValue === "string" ? JSON.parse(normalizedValue) : normalizedValue;
               const isValidObject =
-                prop.type === "object" && parsed !== null && typeof parsed === "object" && !Array.isArray(parsed);
-              const isValidArray = prop.type === "array" && Array.isArray(parsed);
-              if ((prop.type === "object" && isValidObject) || (prop.type === "array" && isValidArray)) {
+                effectiveType === "object" && parsed !== null && typeof parsed === "object" && !Array.isArray(parsed);
+              const isValidArray = effectiveType === "array" && Array.isArray(parsed);
+              if ((effectiveType === "object" && isValidObject) || (effectiveType === "array" && isValidArray)) {
                 convertedValues[key] = parsed;
               } else {
                 convertedValues[key] = normalizedValue;
@@ -230,7 +244,7 @@ export function ToolTestPanel({
     const submitValues =
       schema.properties &&
       schema.properties.params &&
-      schema.properties.params.type === "object" &&
+      resolveSchemaType(schema.properties.params.type) === "object" &&
       schema.properties.params.properties
         ? { params: convertedValues }
         : convertedValues;
@@ -387,6 +401,7 @@ export function ToolTestPanel({
                   {Object.entries(actualSchema.properties).map(([key, prop]) => {
                     const initialValue = getInitialValueForField(prop);
                     const fieldKey = `${tool.name}-${key}`;
+                    const effectiveType = resolveSchemaType(prop.type);
                     return (
                       <Form.Item
                         key={fieldKey}
@@ -407,7 +422,7 @@ export function ToolTestPanel({
                             required: actualSchema.required?.includes(key),
                             message: `Please enter ${key}`,
                           },
-                          ...(prop.type === "object" || prop.type === "array"
+                          ...(effectiveType === "object" || effectiveType === "array"
                             ? [
                                 {
                                   validator: (_rule: any, value: any) => {
@@ -421,22 +436,22 @@ export function ToolTestPanel({
                                     try {
                                       const parsed = typeof value === "string" ? JSON.parse(value) : value;
                                       const isValidObject =
-                                        prop.type === "object" &&
+                                        effectiveType === "object" &&
                                         parsed !== null &&
                                         typeof parsed === "object" &&
                                         !Array.isArray(parsed);
-                                      const isValidArray = prop.type === "array" && Array.isArray(parsed);
+                                      const isValidArray = effectiveType === "array" && Array.isArray(parsed);
 
                                       if (
-                                        (prop.type === "object" && isValidObject) ||
-                                        (prop.type === "array" && isValidArray)
+                                        (effectiveType === "object" && isValidObject) ||
+                                        (effectiveType === "array" && isValidArray)
                                       ) {
                                         return Promise.resolve();
                                       }
 
                                       return Promise.reject(
                                         new Error(
-                                          prop.type === "object"
+                                          effectiveType === "object"
                                             ? "Please enter a JSON object"
                                             : "Please enter a JSON array",
                                         ),
@@ -451,7 +466,7 @@ export function ToolTestPanel({
                         ]}
                         className="mb-3"
                       >
-                        {prop.type === "string" && prop.enum && (
+                        {effectiveType === "string" && prop.enum && (
                           <select
                             className="w-full px-3 py-2 border border-gray-300 rounded-lg shadow-xs focus:outline-hidden focus:ring-2 focus:ring-blue-500 focus:border-blue-500 text-sm transition-colors"
                             defaultValue={(initialValue as string) ?? ""}
@@ -465,7 +480,7 @@ export function ToolTestPanel({
                           </select>
                         )}
 
-                        {prop.type === "string" && !prop.enum && (
+                        {effectiveType === "string" && !prop.enum && (
                           <TextInput
                             placeholder={prop.description || `Enter ${key}`}
                             defaultValue={(initialValue as string) ?? ""}
@@ -473,17 +488,17 @@ export function ToolTestPanel({
                           />
                         )}
 
-                        {(prop.type === "number" || prop.type === "integer") && (
+                        {(effectiveType === "number" || effectiveType === "integer") && (
                           <input
                             type="number"
-                            step={prop.type === "integer" ? 1 : "any"}
+                            step={effectiveType === "integer" ? 1 : "any"}
                             placeholder={prop.description || `Enter ${key}`}
                             defaultValue={initialValue ?? 0}
                             className="w-full px-3 py-2 border border-gray-300 rounded-lg shadow-xs focus:outline-hidden focus:ring-2 focus:ring-blue-500 focus:border-blue-500 text-sm transition-colors"
                           />
                         )}
 
-                        {prop.type === "boolean" && (
+                        {effectiveType === "boolean" && (
                           <Select
                             placeholder={`Select ${key}`}
                             allowClear={!actualSchema.required?.includes(key)}
@@ -494,23 +509,23 @@ export function ToolTestPanel({
                           </Select>
                         )}
 
-                        {(prop.type === "object" || prop.type === "array") && (
+                        {(effectiveType === "object" || effectiveType === "array") && (
                           <div className="space-y-2">
                             <textarea
-                              rows={prop.type === "object" ? 6 : 4}
+                              rows={effectiveType === "object" ? 6 : 4}
                               placeholder={
                                 prop.description ||
-                                (prop.type === "object"
+                                (effectiveType === "object"
                                   ? `Enter JSON object for ${key}`
                                   : `Enter JSON array for ${key}`)
                               }
-                              defaultValue={(initialValue as string) ?? (prop.type === "object" ? "{}" : "[]")}
+                              defaultValue={(initialValue as string) ?? (effectiveType === "object" ? "{}" : "[]")}
                               spellCheck={false}
                               data-testid={`textarea-${key}`}
                               className="w-full px-3 py-2 border border-gray-300 rounded-lg shadow-xs focus:outline-hidden focus:ring-2 focus:ring-blue-500 focus:border-blue-500 text-sm font-mono"
                             />
                             <p className="text-xs text-gray-500">
-                              {prop.type === "object" ? "Provide a valid JSON object." : "Provide a valid JSON array."}
+                              {effectiveType === "object" ? "Provide a valid JSON object." : "Provide a valid JSON array."}
                             </p>
                           </div>
                         )}

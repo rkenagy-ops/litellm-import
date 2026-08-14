@@ -6,6 +6,17 @@ import { MCPTool, InputSchema, InputSchemaProperty } from "./types";
 const isPlainObject = (value: unknown): value is Record<string, any> =>
   typeof value === "object" && value !== null && !Array.isArray(value);
 
+// JSON Schema allows "type" to be an array (e.g. ["string", "null"]) for a nullable field, the
+// shape Pydantic's model_json_schema() emits for Optional[str] / str | None. Every branch below
+// that decides a widget or a value conversion from a property's type needs the single effective
+// (non-null) type, not the raw field verbatim.
+function resolveSchemaType(type: InputSchemaProperty["type"] | undefined): string | undefined {
+  if (Array.isArray(type)) {
+    return type.find((t) => t !== "null") ?? type[0];
+  }
+  return type;
+}
+
 function buildArrayItems(items?: InputSchemaProperty | InputSchemaProperty[]): any[] {
   if (!items) return [];
   if (Array.isArray(items)) {
@@ -18,8 +29,9 @@ function buildArrayItems(items?: InputSchemaProperty | InputSchemaProperty[]): a
 function buildDefaultValue(prop?: InputSchemaProperty, overrideDefault?: any): any {
   if (!prop) return undefined;
   const effectiveDefault = overrideDefault !== undefined ? overrideDefault : prop.default;
+  const effectiveType = resolveSchemaType(prop.type);
 
-  if (prop.type === "object") {
+  if (effectiveType === "object") {
     const base = isPlainObject(effectiveDefault) ? { ...effectiveDefault } : {};
     if (prop.properties) {
       Object.entries(prop.properties).forEach(([childKey, childProp]) => {
@@ -29,7 +41,7 @@ function buildDefaultValue(prop?: InputSchemaProperty, overrideDefault?: any): a
     return base;
   }
 
-  if (prop.type === "array") {
+  if (effectiveType === "array") {
     if (Array.isArray(effectiveDefault)) {
       const itemSchema = prop.items;
       if (!itemSchema) return effectiveDefault;
@@ -50,7 +62,7 @@ function buildDefaultValue(prop?: InputSchemaProperty, overrideDefault?: any): a
   }
 
   if (effectiveDefault !== undefined) return effectiveDefault;
-  switch (prop.type) {
+  switch (effectiveType) {
     case "integer":
     case "number":
       return 0;
@@ -64,8 +76,9 @@ function buildDefaultValue(prop?: InputSchemaProperty, overrideDefault?: any): a
 
 const getInitialValueForField = (prop: InputSchemaProperty): any => {
   const defaultValue = buildDefaultValue(prop);
-  if (prop.type === "object" || prop.type === "array") {
-    const fallback = prop.type === "array" ? [] : {};
+  const effectiveType = resolveSchemaType(prop.type);
+  if (effectiveType === "object" || effectiveType === "array") {
+    const fallback = effectiveType === "array" ? [] : {};
     return JSON.stringify(defaultValue ?? fallback, null, 2);
   }
   return defaultValue;
@@ -82,7 +95,8 @@ function convertFormValues(
   Object.entries(values).forEach(([key, value]) => {
     const prop = schemaToUse.properties?.[key];
     if (prop && value !== null && value !== undefined && value !== "") {
-      switch (prop.type) {
+      const effectiveType = resolveSchemaType(prop.type);
+      switch (effectiveType) {
         case "boolean":
           convertedValues[key] = value === "true" || value === true;
           break;
@@ -91,7 +105,7 @@ function convertFormValues(
           const numericValue = Number(value);
           convertedValues[key] = Number.isNaN(numericValue)
             ? value
-            : prop.type === "integer"
+            : effectiveType === "integer"
               ? Math.trunc(numericValue)
               : numericValue;
           break;
@@ -101,9 +115,9 @@ function convertFormValues(
           try {
             const parsed = typeof value === "string" ? JSON.parse(value) : value;
             const isValidObject =
-              prop.type === "object" && parsed !== null && typeof parsed === "object" && !Array.isArray(parsed);
-            const isValidArray = prop.type === "array" && Array.isArray(parsed);
-            if ((prop.type === "object" && isValidObject) || (prop.type === "array" && isValidArray)) {
+              effectiveType === "object" && parsed !== null && typeof parsed === "object" && !Array.isArray(parsed);
+            const isValidArray = effectiveType === "array" && Array.isArray(parsed);
+            if ((effectiveType === "object" && isValidObject) || (effectiveType === "array" && isValidArray)) {
               convertedValues[key] = parsed;
             } else {
               convertedValues[key] = value;
@@ -124,7 +138,7 @@ function convertFormValues(
     }
   });
 
-  const isNestedParams = schema.properties?.params?.type === "object" && schema.properties.params.properties;
+  const isNestedParams = resolveSchemaType(schema.properties?.params?.type) === "object" && schema.properties?.params?.properties;
 
   return isNestedParams ? { params: convertedValues } : convertedValues;
 }
@@ -159,7 +173,7 @@ const MCPToolArgumentsForm = forwardRef<MCPToolArgumentsFormRef, MCPToolArgument
     }, [tool.inputSchema]);
 
     const actualSchema: InputSchema = useMemo(() => {
-      if (schema.properties?.params?.type === "object" && schema.properties.params.properties) {
+      if (resolveSchemaType(schema.properties?.params?.type) === "object" && schema.properties?.params?.properties) {
         return {
           type: "object",
           properties: schema.properties.params.properties,
@@ -218,6 +232,7 @@ const MCPToolArgumentsForm = forwardRef<MCPToolArgumentsFormRef, MCPToolArgument
         {Object.entries(actualSchema.properties).map(([key, prop]) => {
           const initialValue = getInitialValueForField(prop);
           const fieldKey = `${tool.name}-${key}`;
+          const effectiveType = resolveSchemaType(prop.type);
           return (
             <Form.Item
               key={fieldKey}
@@ -238,7 +253,7 @@ const MCPToolArgumentsForm = forwardRef<MCPToolArgumentsFormRef, MCPToolArgument
                   required: actualSchema.required?.includes(key),
                   message: `Please enter ${key}`,
                 },
-                ...(prop.type === "object" || prop.type === "array"
+                ...(effectiveType === "object" || effectiveType === "array"
                   ? [
                       {
                         validator: (_rule: any, value: any) => {
@@ -251,17 +266,17 @@ const MCPToolArgumentsForm = forwardRef<MCPToolArgumentsFormRef, MCPToolArgument
                           try {
                             const parsed = typeof value === "string" ? JSON.parse(value) : value;
                             const isValidObject =
-                              prop.type === "object" &&
+                              effectiveType === "object" &&
                               parsed !== null &&
                               typeof parsed === "object" &&
                               !Array.isArray(parsed);
-                            const isValidArray = prop.type === "array" && Array.isArray(parsed);
-                            if ((prop.type === "object" && isValidObject) || (prop.type === "array" && isValidArray)) {
+                            const isValidArray = effectiveType === "array" && Array.isArray(parsed);
+                            if ((effectiveType === "object" && isValidObject) || (effectiveType === "array" && isValidArray)) {
                               return Promise.resolve();
                             }
                             return Promise.reject(
                               new Error(
-                                prop.type === "object" ? "Please enter a JSON object" : "Please enter a JSON array",
+                                effectiveType === "object" ? "Please enter a JSON object" : "Please enter a JSON array",
                               ),
                             );
                           } catch {
@@ -273,22 +288,22 @@ const MCPToolArgumentsForm = forwardRef<MCPToolArgumentsFormRef, MCPToolArgument
                   : []),
               ]}
             >
-              {prop.type === "string" && prop.enum ? (
+              {effectiveType === "string" && prop.enum ? (
                 <Select
                   placeholder={`Select ${key}`}
                   allowClear={!actualSchema.required?.includes(key)}
                   options={prop.enum.map((v) => ({ value: v, label: v }))}
                 />
-              ) : prop.type === "string" && !prop.enum ? (
+              ) : effectiveType === "string" && !prop.enum ? (
                 <Input placeholder={prop.description || `Enter ${key}`} allowClear />
-              ) : prop.type === "number" || prop.type === "integer" ? (
+              ) : effectiveType === "number" || effectiveType === "integer" ? (
                 <InputNumber
-                  step={prop.type === "integer" ? 1 : undefined}
+                  step={effectiveType === "integer" ? 1 : undefined}
                   placeholder={prop.description || `Enter ${key}`}
                   className="w-full"
                   style={{ width: "100%" }}
                 />
-              ) : prop.type === "boolean" ? (
+              ) : effectiveType === "boolean" ? (
                 <Select
                   placeholder={`Select ${key}`}
                   allowClear={!actualSchema.required?.includes(key)}
@@ -297,12 +312,12 @@ const MCPToolArgumentsForm = forwardRef<MCPToolArgumentsFormRef, MCPToolArgument
                     { value: false, label: "False" },
                   ]}
                 />
-              ) : prop.type === "object" || prop.type === "array" ? (
+              ) : effectiveType === "object" || effectiveType === "array" ? (
                 <Input.TextArea
-                  rows={prop.type === "object" ? 4 : 3}
+                  rows={effectiveType === "object" ? 4 : 3}
                   placeholder={
                     prop.description ||
-                    (prop.type === "object" ? `Enter JSON object for ${key}` : `Enter JSON array for ${key}`)
+                    (effectiveType === "object" ? `Enter JSON object for ${key}` : `Enter JSON array for ${key}`)
                   }
                   spellCheck={false}
                   className="font-mono"

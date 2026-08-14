@@ -273,7 +273,10 @@ export const handleAuth = (authType?: string | null): string => {
 
 // Define the structure for tool input schema properties
 export interface InputSchemaProperty {
-  type: string;
+  // JSON Schema allows an array here (e.g. ["string", "null"]) for a nullable/optional field —
+  // the shape Pydantic's model_json_schema() emits for Optional[str] / str | None. Callers must
+  // resolve to a single type with resolveSchemaType before branching on it.
+  type: string | string[];
   description?: string;
   properties?: Record<string, InputSchemaProperty>; // For nested object properties
   required?: string[]; // For required fields in nested objects
