@@ -22,6 +22,7 @@ from litellm._logging import verbose_proxy_logger
 from litellm.litellm_core_utils.duration_parser import duration_in_seconds
 from litellm.proxy._types import *
 from litellm.proxy.auth.user_api_key_auth import user_api_key_auth
+from litellm.proxy.common_utils.timezone_utils import get_budget_reset_time
 from litellm.proxy.management_endpoints.common_daily_activity import get_daily_activity
 from litellm.proxy.management_endpoints.common_utils import validate_budget_duration
 from litellm.proxy.management_helpers.object_permission_utils import (
@@ -593,6 +594,13 @@ async def update_end_user(
         if budget_table_data:
             if end_user_budget_table is None:
                 ## Create new budget ##
+                # Compute budget_reset_at from budget_duration when creating a new budget,
+                # matching the behavior of /budget/new (fixes #33941)
+                if budget_table_data.get("budget_reset_at") is None and budget_table_data.get("budget_duration") is not None:
+                    budget_table_data["budget_reset_at"] = get_budget_reset_time(
+                        budget_duration=budget_table_data["budget_duration"]
+                    )
+
                 budget_table_data_record = await BudgetRepository(prisma_client).table.create(
                     data={
                         **budget_table_data,
@@ -605,6 +613,13 @@ async def update_end_user(
                 update_end_user_table_data["budget_id"] = budget_table_data_record.budget_id
             else:
                 ## Update existing budget ##
+                # Recompute budget_reset_at when budget_duration changes on an existing budget,
+                # mirroring the create-path fix (addresses greptile review feedback)
+                if budget_table_data.get("budget_reset_at") is None and budget_table_data.get("budget_duration") is not None:
+                    budget_table_data["budget_reset_at"] = get_budget_reset_time(
+                        budget_duration=budget_table_data["budget_duration"]
+                    )
+
                 budget_table_data_record = await BudgetRepository(prisma_client).table.update(
                     where={"budget_id": end_user_budget_table.budget_id},
                     data=budget_table_data,
@@ -848,3 +863,4 @@ async def get_customer_daily_activity(
         page=page,
         page_size=page_size,
     )
+

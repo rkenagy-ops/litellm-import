@@ -3,7 +3,7 @@ import json
 import os
 from collections.abc import Callable, Mapping
 from datetime import datetime
-from typing import TYPE_CHECKING, Any, Final, Literal, NamedTuple
+from typing import TYPE_CHECKING, Any, Final, Literal
 
 import httpx
 from pydantic import (
@@ -18,7 +18,7 @@ from pydantic import (
 from typing_extensions import NotRequired, Required, TypedDict
 
 from litellm._uuid import uuid
-from litellm.constants import DEFAULT_STAGGER_WINDOW_SECONDS, MCP_STDIO_ALLOWED_COMMANDS
+from litellm.constants import MCP_STDIO_ALLOWED_COMMANDS
 from litellm.litellm_core_utils.initialize_dynamic_callback_params import (
     validate_no_callback_env_reference,
 )
@@ -71,27 +71,6 @@ if TYPE_CHECKING:
     Span = _Span | Any
 else:
     Span = Any
-
-
-class ReconcileOutcome(NamedTuple):
-    """What a model reconcile observed, captured while it still held the reconcile
-    lock.
-
-    Both fields have to be read under that lock to be worth anything. ``live_after``
-    in particular is the router's serving state the instant this reconcile finished,
-    which is NOT the same as what a later snapshot would see: any other model write
-    admitted in between briefly un-serves every db model (see ``clear_cache``), so a
-    caller that re-snapshots at verdict time can observe that hole and blame its own
-    reload for it.
-
-    - ``still_desired``: the db + config ids the reconcile reconciled against, or None
-      when no reconcile ran and the desired set is therefore unknown.
-    - ``live_after``: the ids the router served immediately after the reconcile, or
-      None when no reconcile ran.
-    """
-
-    still_desired: frozenset[str] | None
-    live_after: frozenset[str] | None
 
 
 class SupportedDBObjectType(str, enum.Enum):
@@ -489,7 +468,7 @@ class LiteLLMRoutes(enum.Enum):
         "/v1/skills/{skill_id}",
     ]
 
-    # MCP tool-call / passthrough routes — data-plane. Gated by DISABLE_LLM_API_ENDPOINTS.
+    # MCP tool-call / passthrough routes �� data-plane. Gated by DISABLE_LLM_API_ENDPOINTS.
     mcp_inference_routes = [
         "/mcp",
         "/mcp/",
@@ -502,13 +481,13 @@ class LiteLLMRoutes(enum.Enum):
         "/v1/mcp/tools",
     ]
 
-    # MCP server CRUD routes — control-plane. Gated by DISABLE_ADMIN_ENDPOINTS.
+    # MCP server CRUD routes �� control-plane. Gated by DISABLE_ADMIN_ENDPOINTS.
     mcp_management_routes = [
         "/v1/mcp/server",
         "/v1/mcp/server/{path:path}",
     ]
 
-    # Backwards-compat union — virtual keys may be configured with
+    # Backwards-compat union �� virtual keys may be configured with
     # allowed_routes=["mcp_routes"], which should cover both halves.
     mcp_routes = mcp_inference_routes + mcp_management_routes
 
@@ -676,7 +655,7 @@ class LiteLLMRoutes(enum.Enum):
         "/team/spend/report",
         "/organization/spend/report",
         # Reads end users out of spend logs, scoped to the caller's own rows and
-        # permitted teams exactly like /spend/logs/ui — it belongs to the same
+        # permitted teams exactly like /spend/logs/ui �� it belongs to the same
         # access tier, not to customer management.
         "/management/v1/spend_logs/end_users",
         "/cost/estimate",
@@ -718,7 +697,7 @@ class LiteLLMRoutes(enum.Enum):
 
     # Retained for backwards compatibility with JWT auth configs that reference
     # "ui_routes" in admin_allowed_routes. Not used by the proxy's own route
-    # authorization — UI tokens now go through the same RBAC path as API tokens.
+    # authorization �� UI tokens now go through the same RBAC path as API tokens.
     ui_routes = [
         "/sso",
         "/sso/get/ui_settings",
@@ -752,7 +731,7 @@ class LiteLLMRoutes(enum.Enum):
 
     # Routes in `global_spend_tracking_routes` return proxy-wide spend across
     # every team, customer, and api_key. They are intentionally NOT included
-    # here — non-admin roles must not see other tenants' spend. Admin roles go
+    # here �� non-admin roles must not see other tenants' spend. Admin roles go
     # through their own branches in `route_checks.py`, and a key minted with
     # the `get_spend_routes` permission retains explicit opt-in access.
     internal_user_routes = (
@@ -833,7 +812,7 @@ class LiteLLMRoutes(enum.Enum):
         "/organization/member_add",
         "/organization/member_update",
         # member_delete is equally destructive as member_add / member_update
-        # and must be scoped the same way — otherwise it falls through to
+        # and must be scoped the same way �� otherwise it falls through to
         # the management_routes / self_managed_routes path and lets any
         # non-PROXY_ADMIN caller that reaches the route delete arbitrary
         # org memberships without the organization_role_based_access_check
@@ -847,12 +826,12 @@ class LiteLLMRoutes(enum.Enum):
     # Admin can read/list/get, Admin Viewer can too (no writes, no cost-incurring
     # actions).
     #
-    # NOTE: This list is no longer the primary mechanism for granting access —
+    # NOTE: This list is no longer the primary mechanism for granting access ��
     # `_check_proxy_admin_viewer_access()` in route_checks.py default-allows
     # any safe HTTP method (GET/HEAD/OPTIONS) on non-inference routes. This
     # list now matters only for non-GET routes that are semantically reads
     # (e.g. POST /spend/calculate). Adding a new GET endpoint does not require
-    # updating this list — the default-allow behavior covers it automatically.
+    # updating this list �� the default-allow behavior covers it automatically.
     admin_viewer_routes = (
         [
             "/user/list",
@@ -868,7 +847,7 @@ class LiteLLMRoutes(enum.Enum):
             "/global/activity/model",
             "/global/activity/cache_hits",
             # Customer / end-user listing (handlers already gate on
-            # PROXY_ADMIN_VIEW_ONLY — the route gate must match).
+            # PROXY_ADMIN_VIEW_ONLY �� the route gate must match).
             "/customer/list",
             "/customer/info",
             # UI Logs page detail drawer (single + session) and the end-user filter
@@ -1330,7 +1309,7 @@ class NewMCPServerRequest(LiteLLMPydanticObjectBase):
     token_url: str | None = None
     registration_url: str | None = None
     oauth2_flow: Literal["client_credentials", "authorization_code"] | None = None
-    # Token Exchange (OBO) fields — RFC 8693. These top-level fields are the
+    # Token Exchange (OBO) fields �� RFC 8693. These top-level fields are the
     # canonical shape; the same keys inside ``credentials`` are the legacy
     # pre-column REST shape and are lifted into these columns on write (an
     # explicit top-level value wins) and stripped from the stored blob.
@@ -1349,7 +1328,7 @@ class NewMCPServerRequest(LiteLLMPydanticObjectBase):
     source_url: str | None = None
     timeout: float | None = None
     max_concurrent_requests: int | None = None
-    # BYOM submission fields — set by the endpoint, not by the caller.
+    # BYOM submission fields �� set by the endpoint, not by the caller.
     # Any caller-provided values are silently overridden before persistence.
     approval_status: str | None = Field(
         None,
@@ -1391,7 +1370,7 @@ class NewMCPServerRequest(LiteLLMPydanticObjectBase):
     def validate_credentials_requirements(cls, values):
         """Validate credentials when provided.
 
-        auth_value is optional — users may configure it dynamically
+        auth_value is optional �� users may configure it dynamically
         (e.g. via per-request headers or OAuth2 flows) instead of
         storing a static value at server creation time.
         """
@@ -1436,7 +1415,7 @@ class UpdateMCPServerRequest(LiteLLMPydanticObjectBase):
     token_url: str | None = None
     registration_url: str | None = None
     oauth2_flow: Literal["client_credentials", "authorization_code"] | None = None
-    # Token Exchange (OBO) fields — RFC 8693. These top-level fields are the
+    # Token Exchange (OBO) fields �� RFC 8693. These top-level fields are the
     # canonical shape; the same keys inside ``credentials`` are the legacy
     # pre-column REST shape and are lifted into these columns on write (an
     # explicit top-level value wins) and stripped from the stored blob.
@@ -1794,6 +1773,7 @@ class UpdateCustomerRequest(LiteLLMPydanticObjectBase):
     alias: str | None = None  # human-friendly alias
     blocked: bool = False  # allow/disallow requests for this end-user
     max_budget: float | None = None
+    budget_duration: str | None = None  # e.g. '1hr', '1d', '28d' - budget reset interval
     budget_id: str | None = None  # give either a budget_id or max_budget
     allowed_model_region: AllowedModelRegion | None = (
         None  # require all user requests to use models in this specific region
@@ -2150,7 +2130,7 @@ class PassThroughGenericEndpoint(LiteLLMPydanticObjectBase):
     )
     auth: bool = Field(
         default=True,
-        description="Whether authentication is required for the pass-through endpoint. Defaults to True so a pass-through silently created without an explicit value still requires a valid LiteLLM API key — set to False only if the endpoint is meant to be a public forwarder (e.g. an unauthenticated webhook target).",
+        description="Whether authentication is required for the pass-through endpoint. Defaults to True so a pass-through silently created without an explicit value still requires a valid LiteLLM API key �� set to False only if the endpoint is meant to be a public forwarder (e.g. an unauthenticated webhook target).",
     )
     guardrails: PassThroughGuardrailsConfig | None = Field(
         default=None,
@@ -2270,39 +2250,6 @@ class CoordinationRedisParams(LiteLLMPydanticObjectBase):
 
     def has_connection_target(self) -> bool:
         return any(value is not None for value in (self.host, self.url, self.startup_nodes, self.sentinel_nodes))
-
-
-class ScheduledJobStaggerSettings(LiteLLMPydanticObjectBase):
-    """
-    Spreads the proxy's scheduled background jobs across a window instead of firing them
-    all on one instant, on every replica, forever.
-    """
-
-    model_config = ConfigDict(frozen=True, extra="forbid", protected_namespaces=())
-
-    enabled: bool = Field(default=True, description="apply deterministic phase offsets to scheduled background jobs")
-    window_seconds: int = Field(
-        default=DEFAULT_STAGGER_WINDOW_SECONDS,
-        ge=0,
-        description=(
-            "width of the window jobs are spread over. An interval job is never offset by "
-            "more than one of its own periods, so it is not delayed past the wait it already has"
-        ),
-    )
-    identity: str | None = Field(
-        default=None,
-        description=(
-            "replaces the POD_NAME/HOSTNAME-derived component of the offset hash. Set this "
-            "when replicas share a hostname and would otherwise land on the same offset"
-        ),
-    )
-    offsets: Mapping[str, int] = Field(
-        default_factory=dict,
-        description=(
-            "explicit offset in seconds per scheduler job id, overriding the derived value. "
-            "0 pins a job to its unshifted schedule"
-        ),
-    )
 
 
 class ConfigGeneralSettings(LiteLLMPydanticObjectBase):
@@ -2490,14 +2437,6 @@ class ConfigGeneralSettings(LiteLLMPydanticObjectBase):
     disable_auto_add_proxy_admin_to_teams: bool | None = Field(
         None,
         description="By default, the user calling /team/new is automatically added to the new team as a team admin. If True, proxy admins are no longer auto-added; members explicitly listed in members_with_roles are unaffected. Default is False.",
-    )
-    scheduled_job_stagger: ScheduledJobStaggerSettings | None = Field(
-        None,
-        description=(
-            "Spreads the proxy's scheduled background jobs (spend flushes, budget resets, "
-            "config reloads, exports) across a window instead of firing them together on "
-            "every replica. On by default; set to tune the window, pin a job, or turn it off."
-        ),
     )
     maximum_spend_logs_retention_period: str | None = Field(
         None,
@@ -4340,7 +4279,7 @@ class UnregisteredJWTClientBehavior(str, enum.Enum):
     - fallback_team_mapping: Fall through to standard team-based JWT auth (default,
       backward-compatible).
     - reject: Immediately return HTTP 403. Use this when every valid JWT client
-      must have a pre-registered virtual key — unknown callers are denied.
+      must have a pre-registered virtual key �� unknown callers are denied.
     - auto_register: Automatically create a new virtual key and mapping on first
       encounter. The new key has no budget/model restrictions; admins can tighten
       it later via /jwt_client/update.
@@ -4555,7 +4494,7 @@ class LiteLLM_JWTAuth(LiteLLMPydanticObjectBase):
     )
     issuers: list[JWTIssuerConfig] | None = Field(
         default=None,
-        description="Optional issuer-bound JWT validation rules. When a token's `iss` matches a configured issuer, validation uses that issuer's JWKS, audience, and claim mappings. Tokens with an unlisted `iss` fall back to the global JWT_AUDIENCE/JWT_ISSUER validation path — this is additive routing, not an allow-list.",
+        description="Optional issuer-bound JWT validation rules. When a token's `iss` matches a configured issuer, validation uses that issuer's JWKS, audience, and claim mappings. Tokens with an unlisted `iss` fall back to the global JWT_AUDIENCE/JWT_ISSUER validation path �� this is additive routing, not an allow-list.",
     )
     #########################################################
 
@@ -4814,3 +4753,4 @@ class CostEstimateResponse(LiteLLMPydanticObjectBase):
     input_cost_per_token: float | None = None
     output_cost_per_token: float | None = None
     provider: str | None = None
+

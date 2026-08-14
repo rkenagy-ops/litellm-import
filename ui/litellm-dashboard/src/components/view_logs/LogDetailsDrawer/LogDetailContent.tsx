@@ -1,6 +1,5 @@
 import { useState } from "react";
-import { Typography, Descriptions, Card, Tag, Tabs, Alert, Collapse, Radio, Space, Spin, Tooltip } from "antd";
-import { InfoCircleOutlined } from "@ant-design/icons";
+import { Typography, Descriptions, Card, Tag, Tabs, Alert, Collapse, Radio, Space, Spin } from "antd";
 import moment from "moment";
 import { LogEntry } from "../columns";
 import { formatNumberWithCommas } from "@/utils/dataUtils";
@@ -12,7 +11,6 @@ import { VectorStoreViewer } from "../VectorStoreViewer";
 import { TruncatedValue } from "./TruncatedValue";
 import { TokenFlow } from "./TokenFlow";
 import { JsonViewer } from "./JsonViewer";
-import { RoutingDecisionCard, type RoutingDecision } from "./RoutingDecisionCard";
 import {
   formatData,
   checkHasMessages,
@@ -137,9 +135,6 @@ export function LogDetailContent({ logEntry, isLoadingDetails = false, accessTok
           </Descriptions>
         </Card>
       </div>
-
-      {/* Routing */}
-      <RoutingDecisionCard decision={metadata?.routing_decision as RoutingDecision | undefined} />
 
       {/* Metrics */}
       <MetricsSection logEntry={logEntry} metadata={metadata} />
@@ -283,40 +278,6 @@ function getUncachedInputTextTokens(metadata: Record<string, any>): number | und
   return Number.isFinite(n) ? n : undefined;
 }
 
-const RESPONSE_CACHE_TOOLTIP =
-  "Whether this request was served from LiteLLM's response cache (e.g. Redis / in-memory), skipping the LLM provider call entirely. This is separate from provider prompt caching; a Miss here does not mean prompt caching failed.";
-const PROMPT_CACHE_READ_TOOLTIP =
-  "Input tokens read from the LLM provider's prompt cache (e.g. Anthropic / OpenAI), billed at a discounted rate. Reported by the provider.";
-const PROMPT_CACHE_CREATION_TOOLTIP =
-  "Input tokens written to the LLM provider's prompt cache for reuse by later requests.";
-const RESPONSE_CACHE_DOCS_URL = "https://docs.litellm.ai/docs/proxy/caching";
-const PROMPT_CACHE_DOCS_URL = "https://docs.litellm.ai/docs/completion/prompt_caching";
-
-function MetricLabel({ label, tooltip, docsUrl }: { label: string; tooltip: string; docsUrl: string }) {
-  return (
-    <Space size={4}>
-      {label}
-      <Tooltip
-        title={
-          <>
-            {tooltip}{" "}
-            <a
-              href={docsUrl}
-              target="_blank"
-              rel="noreferrer"
-              style={{ color: "#91caff", textDecoration: "underline" }}
-            >
-              Docs
-            </a>
-          </>
-        }
-      >
-        <InfoCircleOutlined style={{ color: "#8c8c8c" }} />
-      </Tooltip>
-    </Space>
-  );
-}
-
 function MetricsSection({ logEntry, metadata }: { logEntry: LogEntry; metadata: Record<string, any> }) {
   const completionStartTime = logEntry.completionStartTime;
   const ttftMs =
@@ -324,11 +285,14 @@ function MetricsSection({ logEntry, metadata }: { logEntry: LogEntry; metadata: 
       ? new Date(completionStartTime).getTime() - new Date(logEntry.startTime).getTime()
       : null;
 
-  const responseCacheValue = String(logEntry.cache_hit ?? "").toLowerCase();
-  const isResponseCacheHit = responseCacheValue === "true";
-  const showResponseCache = isResponseCacheHit || responseCacheValue === "false";
-  const promptCacheReadTokens = Number(metadata?.additional_usage_values?.cache_read_input_tokens) || 0;
-  const promptCacheCreationTokens = Number(metadata?.additional_usage_values?.cache_creation_input_tokens) || 0;
+  const hasCacheActivity =
+    logEntry.cache_hit ||
+    (metadata?.additional_usage_values?.cache_read_input_tokens &&
+      metadata.additional_usage_values.cache_read_input_tokens > 0);
+
+  const cacheHitValue = String(logEntry.cache_hit ?? "None");
+  const cacheHitColor =
+    cacheHitValue.toLowerCase() === "true" ? "green" : cacheHitValue.toLowerCase() === "false" ? "red" : "default";
 
   const uncachedInputTokens = getUncachedInputTextTokens(metadata);
   const showAnthropicMessagesInputOutput =
@@ -362,44 +326,22 @@ function MetricsSection({ logEntry, metadata }: { logEntry: LogEntry; metadata: 
             <Descriptions.Item label="Time to First Token">{(ttftMs / 1000).toFixed(3)} s</Descriptions.Item>
           )}
 
-          {showResponseCache && (
-            <Descriptions.Item
-              label={
-                <MetricLabel
-                  label="Response Cache"
-                  tooltip={RESPONSE_CACHE_TOOLTIP}
-                  docsUrl={RESPONSE_CACHE_DOCS_URL}
-                />
-              }
-            >
-              <Tag color={isResponseCacheHit ? "green" : "default"}>{isResponseCacheHit ? "Hit" : "Miss"}</Tag>
-            </Descriptions.Item>
-          )}
-          {promptCacheReadTokens > 0 && (
-            <Descriptions.Item
-              label={
-                <MetricLabel
-                  label="Prompt Cache Read Tokens"
-                  tooltip={PROMPT_CACHE_READ_TOOLTIP}
-                  docsUrl={PROMPT_CACHE_DOCS_URL}
-                />
-              }
-            >
-              {formatNumberWithCommas(promptCacheReadTokens)}
-            </Descriptions.Item>
-          )}
-          {promptCacheCreationTokens > 0 && (
-            <Descriptions.Item
-              label={
-                <MetricLabel
-                  label="Prompt Cache Creation Tokens"
-                  tooltip={PROMPT_CACHE_CREATION_TOOLTIP}
-                  docsUrl={PROMPT_CACHE_DOCS_URL}
-                />
-              }
-            >
-              {formatNumberWithCommas(promptCacheCreationTokens)}
-            </Descriptions.Item>
+          {hasCacheActivity && (
+            <>
+              <Descriptions.Item label="Cache Hit">
+                <Tag color={cacheHitColor}>{cacheHitValue}</Tag>
+              </Descriptions.Item>
+              {metadata?.additional_usage_values?.cache_read_input_tokens > 0 && (
+                <Descriptions.Item label="Cache Read Tokens">
+                  {formatNumberWithCommas(metadata.additional_usage_values.cache_read_input_tokens)}
+                </Descriptions.Item>
+              )}
+              {metadata?.additional_usage_values?.cache_creation_input_tokens > 0 && (
+                <Descriptions.Item label="Cache Creation Tokens">
+                  {formatNumberWithCommas(metadata.additional_usage_values.cache_creation_input_tokens)}
+                </Descriptions.Item>
+              )}
+            </>
           )}
 
           {metadata?.litellm_overhead_time_ms !== undefined && metadata.litellm_overhead_time_ms !== null && (
