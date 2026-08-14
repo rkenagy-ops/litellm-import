@@ -856,16 +856,12 @@ class VertexGeminiConfig(VertexAIBaseConfig, BaseConfig):
         Returns:
             GeminiThinkingConfig with thinkingLevel and includeThoughts
         """
-        # Check if this is gemini-3-flash which supports MINIMAL thinking level
-        # Covers gemini-3-flash, gemini-3-flash-preview, gemini-3.1-flash, gemini-3.1-flash-lite-preview,
-        # gemini-3.5-flash, and any future 3.x-flash variants.
-        is_gemini3flash: Final = model and ("flash" in model.lower() and "gemini-3" in model.lower())
+        normalized_model: Final = model.lower() if model else ""
+        is_gemini3flash: Final = "flash" in normalized_model and "gemini-3" in normalized_model
         is_gemini31pro: Final = model and ("gemini-3.1-pro-preview" in model.lower())
+        minimum_thinking_level: Final = VertexGeminiConfig._get_minimum_thinking_level(model)
         if reasoning_effort == "minimal":
-            if is_gemini3flash:
-                return {"thinkingLevel": "minimal", "includeThoughts": True}
-            else:
-                return {"thinkingLevel": "low", "includeThoughts": True}
+            return {"thinkingLevel": minimum_thinking_level, "includeThoughts": True}
         elif reasoning_effort == "low":
             return {"thinkingLevel": "low", "includeThoughts": True}
         elif reasoning_effort == "medium":
@@ -875,20 +871,19 @@ class VertexGeminiConfig(VertexAIBaseConfig, BaseConfig):
                 return {"thinkingLevel": "high", "includeThoughts": True}
         elif reasoning_effort == "high":
             return {"thinkingLevel": "high", "includeThoughts": True}
-        elif reasoning_effort == "disable":
-            # Gemini 3 cannot fully disable thinking, so we use "minimal" for gemini-3-flash-preview, "low" for others
-            if is_gemini3flash:
-                return {"thinkingLevel": "minimal", "includeThoughts": False}
-            else:
-                return {"thinkingLevel": "low", "includeThoughts": False}
-        elif reasoning_effort == "none":
-            # For gemini-3-flash-preview, use "minimal" instead of "low"
-            if is_gemini3flash:
-                return {"thinkingLevel": "minimal", "includeThoughts": False}
-            else:
-                return {"thinkingLevel": "low", "includeThoughts": False}
+        elif reasoning_effort in ("disable", "none"):
+            return {"thinkingLevel": minimum_thinking_level, "includeThoughts": False}
         else:
             raise ValueError(f"Invalid reasoning effort: {reasoning_effort}")
+
+    @staticmethod
+    def _get_minimum_thinking_level(model: str | None) -> Literal["minimal", "low"]:
+        normalized_model: Final = model.lower() if model else ""
+        if "gemini-3.7-flash" in normalized_model:
+            return "low"
+        if "gemini-3" in normalized_model and "flash" in normalized_model:
+            return "minimal"
+        return "low"
 
     @staticmethod
     def _is_thinking_budget_zero(thinking_budget: int | None) -> bool:
@@ -953,8 +948,7 @@ class VertexGeminiConfig(VertexAIBaseConfig, BaseConfig):
                     params["includeThoughts"] = True
                     # Follow provider defaults unless explicitly opted into legacy behavior.
                     if litellm.enable_gemini_default_thinking_level_low is True:
-                        is_gemini3flash: Final = "gemini-3" in model.lower() and "flash" in model.lower()
-                        params["thinkingLevel"] = "minimal" if is_gemini3flash else "low"
+                        params["thinkingLevel"] = VertexGeminiConfig._get_minimum_thinking_level(model)
             else:
                 # Thinking disabled
                 params["includeThoughts"] = False
