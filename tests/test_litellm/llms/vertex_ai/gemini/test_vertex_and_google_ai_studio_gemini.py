@@ -2596,6 +2596,32 @@ def test_gemini_37_flash_uses_low_when_model_metadata_is_stale(
 
     assert VertexGeminiConfig._get_minimum_thinking_level(model) == "low"
 
+
+@pytest.mark.parametrize("provider", ["vertex_ai", "gemini"])
+def test_bare_model_resolves_provider_prefixed_thinking_metadata(
+    provider: str,
+    monkeypatch: pytest.MonkeyPatch,
+):
+    from litellm.llms.vertex_ai.gemini.vertex_and_google_ai_studio_gemini import (
+        VertexGeminiConfig,
+    )
+
+    model = "gemini-3.6-flash"
+    model_key = f"{provider}/{model}"
+    monkeypatch.setattr(
+        litellm,
+        "model_cost",
+        {model_key: {"minimum_thinking_level": "low"}},
+    )
+    monkeypatch.setattr(
+        litellm,
+        "get_model_info",
+        lambda requested_model: litellm.model_cost[requested_model],
+    )
+
+    assert VertexGeminiConfig._get_minimum_thinking_level(model) == "low"
+
+
 def test_reasoning_effort_dict_format_gemini_3():
     """
     Test that reasoning_effort works when passed as dict format from OpenAI Agents SDK.
