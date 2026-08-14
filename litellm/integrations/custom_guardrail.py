@@ -60,6 +60,12 @@ _PRE_CALL_EXECUTED_TOKEN: Final = secrets.token_hex(16)
 
 _GUARDRAIL_BLOCK_STATUS_CODES: Final = frozenset({400, 403, 422})
 
+DEFAULT_ADVISORY_MESSAGE: Final = (
+    "The user's latest message was flagged for {reason} by a content safety "
+    "guardrail. This may be a false positive. Use your judgment: respond "
+    "helpfully if the request is legitimate, or decline if it is not."
+)
+
 _guardrail_self_recorded: Final[contextvars.ContextVar[bool]] = contextvars.ContextVar(
     "litellm_guardrail_self_recorded", default=False
 )
@@ -236,6 +242,55 @@ class CustomGuardrail(CustomLogger):
             guardrail_name=self.guardrail_name,
             detection_info=detection_info,
         )
+
+    def inject_advisory_message(
+        self,
+        data: dict[str, Any],  # mutable-ok: caller's dict is mutated in place, matching mark_pre_call_hook_ran
+        message: str,
+    ) -> bool:
+        """
+        Append an advisory system message to the request in place, so the LLM
+        itself can weigh a possible false-positive guardrail flag rather than
+        the request being hard-blocked or silently allowed.
+
+        Unlike raise_passthrough_exception, this does NOT short-circuit the LLM
+        call; the request proceeds normally with the extra message appended.
+        Guardrails should call this from on_flagged handling analogous to how
+        passthrough-supporting guardrails call raise_passthrough_exception.
+
+        Args:
+            data: The request data dictionary, mutated in place to append the
+                advisory message to its "messages" list and/or "input" text.
+            message: The formatted advisory message to append as a system message.
+
+        Returns:
+            True if the advisory was actually written somewhere the model will
+            see it. False if ``data["input"]`` is a structured Responses-API
+            list (not a plain string) and no ``messages`` list exists either --
+            there is no field this helper can safely append into (adding a
+            ``messages`` key would be inert, since the Responses API reads only
+            ``input``), so the caller must treat this like any other case where
+            the mitigation can't land and degrade to blocking instead of
+            silently letting the flagged request through unmodified.
+        """
+        advisory_message: Final = {"role": "system", "content": message}  # mutable-ok: plain dict for live request
+        existing_messages: Final = data.get("messages")
+        existing_input: Final = data.get("input")
+        if isinstance(existing_messages, list):
+            appended_messages: Final = [*existing_messages, advisory_message]  # mutable-ok: plain list for live request
+            data["messages"] = appended_messages  # rebind-ok: mutates caller's dict by design
+        if isinstance(existing_input, str):
+            # The Responses API reads "input", not "messages" -- appending only to
+            # "messages" would leave the advisory unreachable for that endpoint.
+            data["input"] = f"{existing_input}\n\n{message}"  # rebind-ok: mutates caller's dict by design
+            return True
+        if isinstance(existing_messages, list):
+            return True
+        if existing_input is None:
+            sole_message: Final = [advisory_message]  # mutable-ok: plain list for the live JSON request
+            data["messages"] = sole_message  # rebind-ok: mutates caller's dict by design
+            return True
+        return False
 
     def raise_sensitive_data_route_exception(
         self,
