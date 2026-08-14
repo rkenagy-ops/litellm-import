@@ -119,6 +119,15 @@ def _has_non_maskable_message_fields(data: dict) -> bool:
     )
 
 
+def _has_combined_messages_and_input(data: dict) -> bool:
+    """True if ``data`` carries both ``messages`` and ``input``.
+    build_inspection_messages flattens both into one synthetic list, so
+    mask-in-place would write input-derived content into data["messages"]
+    (and vice versa) even when a message dropped for having no text
+    coincidentally keeps the raw message count unchanged."""
+    return isinstance(data.get("messages"), list) and data.get("input") is not None
+
+
 class LakeraAIGuardrail(CustomGuardrail):
     @classmethod
     def get_supported_event_hooks(cls) -> list[GuardrailEventHooks]:
@@ -403,12 +412,16 @@ class LakeraAIGuardrail(CustomGuardrail):
         # message from the actual outgoing request. Also degrade when any
         # message carries fields beyond role/content (e.g. a tool message's
         # tool_call_id), since masking would rewrite it from a role/content-only
-        # synthetic dict, silently stripping those fields.
+        # synthetic dict, silently stripping those fields. Also degrade when
+        # both messages and input are present, since build_inspection_messages
+        # flattens both into one list and the raw-count check above can miss a
+        # dropped no-text message when input backfills the count.
         is_multimodal_input: Final = (
             has_non_string_content(data)
             or messages_were_skipped
             or len(new_messages) < raw_message_count
             or _has_non_maskable_message_fields(data)
+            or _has_combined_messages_and_input(data)
         )
 
         #########################################################
@@ -508,12 +521,14 @@ class LakeraAIGuardrail(CustomGuardrail):
         # dropping a no-text message, since writing the masked (shorter) list
         # back would drop it from the outgoing request; and to any message
         # carrying fields beyond role/content, since masking would rewrite it
-        # from a role/content-only synthetic dict.
+        # from a role/content-only synthetic dict; and to both messages and
+        # input being present together, per the same reasoning.
         is_multimodal_input: Final = (
             has_non_string_content(data)
             or messages_were_skipped
             or len(new_messages) < raw_message_count
             or _has_non_maskable_message_fields(data)
+            or _has_combined_messages_and_input(data)
         )
 
         #########################################################

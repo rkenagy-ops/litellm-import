@@ -320,6 +320,38 @@ class TestPiiMaskingSafetyGuard:
                 )
         mock_apply_redacted.assert_not_called()
 
+    async def test_pii_only_violation_with_combined_messages_and_input_blocks_instead_of_masking(self):
+        """
+        Greptile P1: build_inspection_messages flattens messages AND input into
+        one list. A message with no inspectable text is dropped from that list,
+        but an input-derived synthetic message can backfill the count, so
+        len(new_messages) == raw_message_count even though a real message was
+        dropped. Masking would then write the combined list back into
+        data["messages"], injecting input-derived content and losing the
+        original empty message; this must degrade to blocking instead."""
+        guardrail = LakeraAIGuardrail(api_key="test_key", on_flagged="block")
+        data = {
+            "messages": [{"role": "user", "content": ""}, {"role": "user", "content": "contact me at a@b.com"}],
+            "input": "responses-api content",
+            "model": "gpt-3.5-turbo",
+            "metadata": {},
+        }
+        with (
+            patch.object(guardrail, "call_v2_guard", new_callable=AsyncMock) as mock_call,
+            patch(
+                "litellm.proxy.guardrails.guardrail_hooks.lakera_ai_v2.apply_redacted_messages_back"
+            ) as mock_apply_redacted,
+        ):
+            mock_call.return_value = (PII_ONLY_LAKERA_RESPONSE, {})
+            with pytest.raises(HTTPException):
+                await guardrail.async_pre_call_hook(
+                    user_api_key_dict=UserAPIKeyAuth(api_key="test_key"),
+                    cache=MagicMock(),
+                    data=data,
+                    call_type="completion",
+                )
+        mock_apply_redacted.assert_not_called()
+
     async def test_pii_only_violation_with_skipped_system_message_blocks_instead_of_masking(self):
         guardrail = LakeraAIGuardrail(api_key="test_key", on_flagged="block", skip_system_message_in_guardrail=True)
         data = {
