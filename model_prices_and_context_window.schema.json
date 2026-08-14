@@ -352,6 +352,14 @@
           "type": "object",
           "description": "Free-form notes about the entry (e.g. pricing derivation)."
         },
+        "minimum_thinking_level": {
+          "type": "string",
+          "description": "Lowest thinking level accepted by the provider for this model.",
+          "enum": [
+            "minimal",
+            "low"
+          ]
+        },
         "mode": {
           "type": "string",
           "description": "Primary API surface / task type of the model.",

@@ -2510,12 +2510,36 @@ def test_reasoning_effort_maps_to_thinking_level_gemini_3():
     assert result["thinkingConfig"]["includeThoughts"] is False
 
 
+@pytest.fixture
+def local_gemini_model_cost_map(monkeypatch: pytest.MonkeyPatch):
+    monkeypatch.setenv("LITELLM_LOCAL_MODEL_COST_MAP", "True")
+    monkeypatch.setattr(litellm, "model_cost", litellm.get_model_cost_map(url=""))
+    litellm.get_model_info.cache_clear()
+    yield
+    litellm.get_model_info.cache_clear()
+
+
 @pytest.mark.parametrize(
-    ("reasoning_effort", "include_thoughts"),
-    [("minimal", True), ("disable", False), ("none", False)],
+    ("model", "reasoning_effort", "include_thoughts"),
+    [
+        (model, reasoning_effort, include_thoughts)
+        for model in (
+            "gemini-3.7-flash",
+            "vertex_ai/gemini-3.7-flash",
+            "gemini/gemini-3.7-flash",
+        )
+        for reasoning_effort, include_thoughts in (
+            ("minimal", True),
+            ("disable", False),
+            ("none", False),
+        )
+    ],
 )
 def test_gemini_37_flash_uses_low_as_minimum_thinking_level(
-    reasoning_effort: str, include_thoughts: bool
+    model: str,
+    reasoning_effort: str,
+    include_thoughts: bool,
+    local_gemini_model_cost_map,
 ):
     from litellm.llms.vertex_ai.gemini.vertex_and_google_ai_studio_gemini import (
         VertexGeminiConfig,
@@ -2524,7 +2548,7 @@ def test_gemini_37_flash_uses_low_as_minimum_thinking_level(
     result = VertexGeminiConfig().map_openai_params(
         non_default_params={"reasoning_effort": reasoning_effort},
         optional_params={},
-        model="gemini-3.7-flash",
+        model=model,
         drop_params=False,
     )
 
@@ -2532,6 +2556,31 @@ def test_gemini_37_flash_uses_low_as_minimum_thinking_level(
         "thinkingLevel": "low",
         "includeThoughts": include_thoughts,
     }
+
+
+@pytest.mark.parametrize(
+    ("model", "expected_level"),
+    [("gemini-3.6-flash", "minimal"), ("gemini-3-pro-preview", "low")],
+)
+def test_minimum_thinking_level_falls_back_for_models_without_metadata(
+    model: str, expected_level: str
+):
+    from litellm.llms.vertex_ai.gemini.vertex_and_google_ai_studio_gemini import (
+        VertexGeminiConfig,
+    )
+
+    assert VertexGeminiConfig._get_minimum_thinking_level(model) == expected_level
+
+
+def test_minimum_thinking_level_falls_back_for_unmapped_model():
+    from litellm.llms.vertex_ai.gemini.vertex_and_google_ai_studio_gemini import (
+        VertexGeminiConfig,
+    )
+
+    assert (
+        VertexGeminiConfig._get_minimum_thinking_level("custom/gemini-3.6-flash")
+        == "minimal"
+    )
 
 
 def test_reasoning_effort_dict_format_gemini_3():

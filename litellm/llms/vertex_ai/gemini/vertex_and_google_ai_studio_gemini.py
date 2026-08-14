@@ -879,8 +879,14 @@ class VertexGeminiConfig(VertexAIBaseConfig, BaseConfig):
     @staticmethod
     def _get_minimum_thinking_level(model: str | None) -> Literal["minimal", "low"]:
         normalized_model: Final = model.lower() if model else ""
-        if "gemini-3.7-flash" in normalized_model:
-            return "low"
+        if model:
+            try:
+                model_info: Final = litellm.get_model_info(model)
+                minimum_thinking_level: Final = model_info.get("minimum_thinking_level")
+                if minimum_thinking_level in ("minimal", "low"):
+                    return minimum_thinking_level
+            except Exception:
+                pass
         if "gemini-3" in normalized_model and "flash" in normalized_model:
             return "minimal"
         return "low"
