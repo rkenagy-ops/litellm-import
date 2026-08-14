@@ -114,7 +114,9 @@ def _has_non_maskable_message_fields(data: dict) -> bool:
     messages: Final = data.get("messages")
     if not isinstance(messages, list):
         return False
-    return any(isinstance(message, dict) and set(message.keys()) - _MASKABLE_MESSAGE_KEYS for message in messages)
+    return any(
+        isinstance(message, dict) and any(key not in _MASKABLE_MESSAGE_KEYS for key in message) for message in messages
+    )
 
 
 class LakeraAIGuardrail(CustomGuardrail):
@@ -371,7 +373,7 @@ class LakeraAIGuardrail(CustomGuardrail):
         # Raw count before build_inspection_messages drops any message with no
         # inspectable text — needed below to detect that drop too, not just
         # skip-flag-driven drops.
-        raw_message_count: Final = len(data.get("messages") or [])
+        raw_message_count: Final = len(data.get("messages") or ())
 
         # Covers multimodal list content + Responses-API input.
         inspection_messages: Final = build_inspection_messages(data)
@@ -482,7 +484,7 @@ class LakeraAIGuardrail(CustomGuardrail):
         if self.should_run_guardrail(data=data, event_type=event_type) is not True:
             return
 
-        raw_message_count: Final = len(data.get("messages") or [])
+        raw_message_count: Final = len(data.get("messages") or ())
 
         inspection_messages: Final = build_inspection_messages(data)
         if not inspection_messages:
@@ -605,7 +607,7 @@ class LakeraAIGuardrail(CustomGuardrail):
                 choice_indices.append(i)
 
         # Use a copy of original_messages so _mask_pii_in_messages does not mutate data["messages"]
-        post_call_messages: Final = list(copy.deepcopy(original_messages)) + response_messages
+        post_call_messages: Final = list(copy.deepcopy(original_messages)) + response_messages  # mutable-ok: needs list
 
         # Call Lakera guardrail
         lakera_guardrail_response, _ = await self.call_v2_guard(

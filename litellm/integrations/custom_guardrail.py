@@ -273,11 +273,12 @@ class CustomGuardrail(CustomLogger):
             the mitigation can't land and degrade to blocking instead of
             silently letting the flagged request through unmodified.
         """
-        advisory_message: Final = {"role": "system", "content": message}
+        advisory_message: Final = {"role": "system", "content": message}  # mutable-ok: plain dict for live request
         existing_messages: Final = data.get("messages")
         existing_input: Final = data.get("input")
         if isinstance(existing_messages, list):
-            data["messages"] = [*existing_messages, advisory_message]  # rebind-ok: mutates caller's dict by design
+            appended_messages: Final = [*existing_messages, advisory_message]  # mutable-ok: plain list for live request
+            data["messages"] = appended_messages  # rebind-ok: mutates caller's dict by design
         if isinstance(existing_input, str):
             # The Responses API reads "input", not "messages" -- appending only to
             # "messages" would leave the advisory unreachable for that endpoint.
@@ -286,7 +287,8 @@ class CustomGuardrail(CustomLogger):
         if isinstance(existing_messages, list):
             return True
         if existing_input is None:
-            data["messages"] = [advisory_message]  # rebind-ok: mutates caller's dict by design
+            sole_message: Final = [advisory_message]  # mutable-ok: plain list for the live JSON request
+            data["messages"] = sole_message  # rebind-ok: mutates caller's dict by design
             return True
         return False
 
