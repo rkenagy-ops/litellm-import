@@ -3850,6 +3850,7 @@
     },
     "azure/eu/gpt-5.1": {
         "cache_read_input_token_cost": 1.4e-07,
+        "deprecation_date": "2027-05-15",
         "input_cost_per_token": 1.38e-06,
         "litellm_provider": "azure",
         "max_input_tokens": 272000,
@@ -3919,6 +3920,7 @@
     },
     "azure/eu/gpt-5.1-codex": {
         "cache_read_input_token_cost": 1.4e-07,
+        "deprecation_date": "2027-05-15",
         "input_cost_per_token": 1.38e-06,
         "litellm_provider": "azure",
         "max_input_tokens": 272000,
@@ -3949,6 +3951,7 @@
     },
     "azure/eu/gpt-5.1-codex-mini": {
         "cache_read_input_token_cost": 2.8e-08,
+        "deprecation_date": "2027-05-15",
         "input_cost_per_token": 2.75e-07,
         "litellm_provider": "azure",
         "max_input_tokens": 272000,
@@ -4107,6 +4110,7 @@
         "supports_vision": true
     },
     "azure/global-standard/gpt-4o-mini": {
+        "deprecation_date": "2027-04-14",
         "input_cost_per_token": 1.5e-07,
         "litellm_provider": "azure",
         "max_input_tokens": 128000,
@@ -4156,6 +4160,7 @@
     },
     "azure/global/gpt-5.1": {
         "cache_read_input_token_cost": 1.25e-07,
+        "deprecation_date": "2027-05-15",
         "input_cost_per_token": 1.25e-06,
         "litellm_provider": "azure",
         "max_input_tokens": 272000,
@@ -4225,6 +4230,7 @@
     },
     "azure/global/gpt-5.1-codex": {
         "cache_read_input_token_cost": 1.25e-07,
+        "deprecation_date": "2027-05-15",
         "input_cost_per_token": 1.25e-06,
         "litellm_provider": "azure",
         "max_input_tokens": 272000,
@@ -4255,6 +4261,7 @@
     },
     "azure/global/gpt-5.1-codex-mini": {
         "cache_read_input_token_cost": 2.5e-08,
+        "deprecation_date": "2027-05-15",
         "input_cost_per_token": 2.5e-07,
         "litellm_provider": "azure",
         "max_input_tokens": 272000,
@@ -4903,6 +4910,7 @@
     },
     "azure/gpt-4o-mini": {
         "cache_read_input_token_cost": 7.5e-08,
+        "deprecation_date": "2027-04-14",
         "input_cost_per_token": 1.65e-07,
         "litellm_provider": "azure",
         "max_input_tokens": 128000,
@@ -5345,6 +5353,7 @@
     },
     "azure/gpt-5": {
         "cache_read_input_token_cost": 1.25e-07,
+        "deprecation_date": "2027-02-09",
         "input_cost_per_token": 1.25e-06,
         "litellm_provider": "azure",
         "max_input_tokens": 272000,
@@ -5508,6 +5517,7 @@
     },
     "azure/gpt-5-mini": {
         "cache_read_input_token_cost": 2.5e-08,
+        "deprecation_date": "2027-02-09",
         "input_cost_per_token": 2.5e-07,
         "litellm_provider": "azure",
         "max_input_tokens": 272000,
@@ -5573,6 +5583,7 @@
     },
     "azure/gpt-5-nano": {
         "cache_read_input_token_cost": 5e-09,
+        "deprecation_date": "2027-02-09",
         "input_cost_per_token": 5e-08,
         "litellm_provider": "azure",
         "max_input_tokens": 272000,
@@ -5668,6 +5679,7 @@
     },
     "azure/gpt-5.1": {
         "cache_read_input_token_cost": 1.25e-07,
+        "deprecation_date": "2027-05-15",
         "input_cost_per_token": 1.25e-06,
         "litellm_provider": "azure",
         "max_input_tokens": 272000,
@@ -5737,6 +5749,7 @@
     },
     "azure/gpt-5.1-codex": {
         "cache_read_input_token_cost": 1.25e-07,
+        "deprecation_date": "2027-05-15",
         "input_cost_per_token": 1.25e-06,
         "litellm_provider": "azure",
         "max_input_tokens": 272000,
@@ -5798,6 +5811,7 @@
     },
     "azure/gpt-5.1-codex-mini": {
         "cache_read_input_token_cost": 2.5e-08,
+        "deprecation_date": "2027-05-15",
         "input_cost_per_token": 2.5e-07,
         "litellm_provider": "azure",
         "max_input_tokens": 272000,
@@ -5828,6 +5842,7 @@
     },
     "azure/gpt-5.2": {
         "cache_read_input_token_cost": 1.75e-07,
+        "deprecation_date": "2027-06-08",
         "input_cost_per_token": 1.75e-06,
         "litellm_provider": "azure",
         "max_input_tokens": 272000,
@@ -6130,6 +6145,7 @@
         "cache_read_input_token_cost_above_272k_tokens": 5e-07,
         "cache_read_input_token_cost_priority": 5e-07,
         "cache_read_input_token_cost_above_272k_tokens_priority": 1e-06,
+        "deprecation_date": "2027-09-02",
         "input_cost_per_token": 2.5e-06,
         "input_cost_per_token_above_272k_tokens": 5e-06,
         "input_cost_per_token_priority": 5e-06,
@@ -6172,6 +6188,7 @@
     "azure/us/gpt-5.4": {
         "cache_read_input_token_cost": 2.8e-07,
         "cache_read_input_token_cost_priority": 5.5e-07,
+        "deprecation_date": "2027-09-02",
         "input_cost_per_token": 2.75e-06,
         "input_cost_per_token_priority": 5.5e-06,
         "output_cost_per_token": 1.65e-05,
@@ -6210,6 +6227,7 @@
     "azure/eu/gpt-5.4": {
         "cache_read_input_token_cost": 2.8e-07,
         "cache_read_input_token_cost_priority": 5.5e-07,
+        "deprecation_date": "2027-09-02",
         "input_cost_per_token": 2.75e-06,
         "input_cost_per_token_priority": 5.5e-06,
         "output_cost_per_token": 1.65e-05,
@@ -6371,6 +6389,7 @@
     "azure/gpt-5.4-pro": {
         "cache_read_input_token_cost": 3e-06,
         "cache_read_input_token_cost_above_272k_tokens": 6e-06,
+        "deprecation_date": "2027-09-07",
         "input_cost_per_token": 3e-05,
         "input_cost_per_token_above_272k_tokens": 6e-05,
         "litellm_provider": "azure",
@@ -6969,6 +6988,7 @@
         "cache_read_input_token_cost_above_272k_tokens": 1e-06,
         "cache_read_input_token_cost_priority": 1e-06,
         "cache_read_input_token_cost_above_272k_tokens_priority": 2e-06,
+        "deprecation_date": "2027-10-26",
         "input_cost_per_token": 5e-06,
         "input_cost_per_token_above_272k_tokens": 1e-05,
         "input_cost_per_token_priority": 1e-05,
@@ -7013,6 +7033,7 @@
         "cache_read_input_token_cost": 5.5e-07,
         "cache_read_input_token_cost_above_272k_tokens": 1.1e-06,
         "cache_read_input_token_cost_priority": 1.38e-06,
+        "deprecation_date": "2027-10-26",
         "input_cost_per_token": 5.5e-06,
         "input_cost_per_token_above_272k_tokens": 1.1e-05,
         "input_cost_per_token_priority": 1.375e-05,
@@ -7055,6 +7076,7 @@
         "cache_read_input_token_cost": 5.5e-07,
         "cache_read_input_token_cost_above_272k_tokens": 1.1e-06,
         "cache_read_input_token_cost_priority": 1.38e-06,
+        "deprecation_date": "2027-10-26",
         "input_cost_per_token": 5.5e-06,
         "input_cost_per_token_above_272k_tokens": 1.1e-05,
         "input_cost_per_token_priority": 1.375e-05,
@@ -7289,6 +7311,7 @@
     },
     "azure/gpt-5.4-mini": {
         "cache_read_input_token_cost": 7.5e-08,
+        "deprecation_date": "2027-09-21",
         "input_cost_per_token": 7.5e-07,
         "litellm_provider": "azure",
         "max_input_tokens": 272000,
@@ -7360,6 +7383,7 @@
     },
     "azure/gpt-5.4-nano": {
         "cache_read_input_token_cost": 2e-08,
+        "deprecation_date": "2027-09-21",
         "input_cost_per_token": 2e-07,
         "litellm_provider": "azure",
         "max_input_tokens": 272000,
@@ -7461,6 +7485,7 @@
         "output_cost_per_token": 0.0
     },
     "azure/high/1024-x-1024/gpt-image-1": {
+        "deprecation_date": "2026-10-23",
         "input_cost_per_pixel": 1.59263611e-07,
         "litellm_provider": "azure",
         "mode": "image_generation",
@@ -7470,6 +7495,7 @@
         ]
     },
     "azure/high/1024-x-1536/gpt-image-1": {
+        "deprecation_date": "2026-10-23",
         "input_cost_per_pixel": 1.58945719e-07,
         "litellm_provider": "azure",
         "mode": "image_generation",
@@ -7479,6 +7505,7 @@
         ]
     },
     "azure/high/1536-x-1024/gpt-image-1": {
+        "deprecation_date": "2026-10-23",
         "input_cost_per_pixel": 1.58945719e-07,
         "litellm_provider": "azure",
         "mode": "image_generation",
@@ -7488,6 +7515,7 @@
         ]
     },
     "azure/low/1024-x-1024/gpt-image-1": {
+        "deprecation_date": "2026-10-23",
         "input_cost_per_pixel": 1.0490417e-08,
         "litellm_provider": "azure",
         "mode": "image_generation",
@@ -7497,6 +7525,7 @@
         ]
     },
     "azure/low/1024-x-1536/gpt-image-1": {
+        "deprecation_date": "2026-10-23",
         "input_cost_per_pixel": 1.0172526e-08,
         "litellm_provider": "azure",
         "mode": "image_generation",
@@ -7506,6 +7535,7 @@
         ]
     },
     "azure/low/1536-x-1024/gpt-image-1": {
+        "deprecation_date": "2026-10-23",
         "input_cost_per_pixel": 1.0172526e-08,
         "litellm_provider": "azure",
         "mode": "image_generation",
@@ -7515,6 +7545,7 @@
         ]
     },
     "azure/medium/1024-x-1024/gpt-image-1": {
+        "deprecation_date": "2026-10-23",
         "input_cost_per_pixel": 4.0054321e-08,
         "litellm_provider": "azure",
         "mode": "image_generation",
@@ -7524,6 +7555,7 @@
         ]
     },
     "azure/medium/1024-x-1536/gpt-image-1": {
+        "deprecation_date": "2026-10-23",
         "input_cost_per_pixel": 4.0054321e-08,
         "litellm_provider": "azure",
         "mode": "image_generation",
@@ -7533,6 +7565,7 @@
         ]
     },
     "azure/medium/1536-x-1024/gpt-image-1": {
+        "deprecation_date": "2026-10-23",
         "input_cost_per_pixel": 4.0054321e-08,
         "litellm_provider": "azure",
         "mode": "image_generation",
@@ -7556,6 +7589,7 @@
     },
     "azure/gpt-image-1.5": {
         "cache_read_input_token_cost": 1.25e-06,
+        "deprecation_date": "2027-06-16",
         "input_cost_per_token": 5e-06,
         "input_cost_per_image_token": 8e-06,
         "litellm_provider": "azure",
@@ -7581,6 +7615,7 @@
     },
     "azure/gpt-image-2": {
         "cache_read_input_token_cost": 1.25e-06,
+        "deprecation_date": "2027-10-21",
         "input_cost_per_token": 5e-06,
         "input_cost_per_image_token": 8e-06,
         "litellm_provider": "azure",
@@ -7611,6 +7646,7 @@
         "supports_pdf_input": true
     },
     "azure/low/1024-x-1024/gpt-image-1-mini": {
+        "deprecation_date": "2027-04-07",
         "input_cost_per_pixel": 2.0751953125e-09,
         "litellm_provider": "azure",
         "mode": "image_generation",
@@ -7620,6 +7656,7 @@
         ]
     },
     "azure/low/1024-x-1536/gpt-image-1-mini": {
+        "deprecation_date": "2027-04-07",
         "input_cost_per_pixel": 2.0751953125e-09,
         "litellm_provider": "azure",
         "mode": "image_generation",
@@ -7629,6 +7666,7 @@
         ]
     },
     "azure/low/1536-x-1024/gpt-image-1-mini": {
+        "deprecation_date": "2027-04-07",
         "input_cost_per_pixel": 2.0345052083e-09,
         "litellm_provider": "azure",
         "mode": "image_generation",
@@ -7638,6 +7676,7 @@
         ]
     },
     "azure/medium/1024-x-1024/gpt-image-1-mini": {
+        "deprecation_date": "2027-04-07",
         "input_cost_per_pixel": 8.056640625e-09,
         "litellm_provider": "azure",
         "mode": "image_generation",
@@ -7647,6 +7686,7 @@
         ]
     },
     "azure/medium/1024-x-1536/gpt-image-1-mini": {
+        "deprecation_date": "2027-04-07",
         "input_cost_per_pixel": 8.056640625e-09,
         "litellm_provider": "azure",
         "mode": "image_generation",
@@ -7656,6 +7696,7 @@
         ]
     },
     "azure/medium/1536-x-1024/gpt-image-1-mini": {
+        "deprecation_date": "2027-04-07",
         "input_cost_per_pixel": 7.9752604167e-09,
         "litellm_provider": "azure",
         "mode": "image_generation",
@@ -7665,6 +7706,7 @@
         ]
     },
     "azure/high/1024-x-1024/gpt-image-1-mini": {
+        "deprecation_date": "2027-04-07",
         "input_cost_per_pixel": 3.173828125e-08,
         "litellm_provider": "azure",
         "mode": "image_generation",
@@ -7674,6 +7716,7 @@
         ]
     },
     "azure/high/1024-x-1536/gpt-image-1-mini": {
+        "deprecation_date": "2027-04-07",
         "input_cost_per_pixel": 3.173828125e-08,
         "litellm_provider": "azure",
         "mode": "image_generation",
@@ -7683,6 +7726,7 @@
         ]
     },
     "azure/high/1536-x-1024/gpt-image-1-mini": {
+        "deprecation_date": "2027-04-07",
         "input_cost_per_pixel": 3.1575520833e-08,
         "litellm_provider": "azure",
         "mode": "image_generation",
@@ -7711,6 +7755,7 @@
     },
     "azure/o1": {
         "cache_read_input_token_cost": 7.5e-06,
+        "deprecation_date": "2026-10-21",
         "input_cost_per_token": 1.5e-05,
         "litellm_provider": "azure",
         "max_input_tokens": 200000,
@@ -7805,6 +7850,7 @@
     },
     "azure/o3": {
         "cache_read_input_token_cost": 5e-07,
+        "deprecation_date": "2026-10-21",
         "input_cost_per_token": 2e-06,
         "litellm_provider": "azure",
         "max_input_tokens": 200000,
@@ -7897,6 +7943,7 @@
     },
     "azure/o3-mini": {
         "cache_read_input_token_cost": 5.5e-07,
+        "deprecation_date": "2026-10-01",
         "input_cost_per_token": 1.1e-06,
         "litellm_provider": "azure",
         "max_input_tokens": 200000,
@@ -7926,6 +7973,7 @@
         "supports_vision": false
     },
     "azure/o3-pro": {
+        "deprecation_date": "2026-12-17",
         "input_cost_per_token": 2e-05,
         "input_cost_per_token_batches": 1e-05,
         "litellm_provider": "azure",
@@ -7988,6 +8036,7 @@
     },
     "azure/o4-mini": {
         "cache_read_input_token_cost": 2.75e-07,
+        "deprecation_date": "2026-10-16",
         "input_cost_per_token": 1.1e-06,
         "litellm_provider": "azure",
         "max_input_tokens": 200000,
@@ -8436,6 +8485,7 @@
     },
     "azure/us/gpt-5.1": {
         "cache_read_input_token_cost": 1.4e-07,
+        "deprecation_date": "2027-05-15",
         "input_cost_per_token": 1.38e-06,
         "litellm_provider": "azure",
         "max_input_tokens": 272000,
@@ -8505,6 +8555,7 @@
     },
     "azure/us/gpt-5.1-codex": {
         "cache_read_input_token_cost": 1.4e-07,
+        "deprecation_date": "2027-05-15",
         "input_cost_per_token": 1.38e-06,
         "litellm_provider": "azure",
         "max_input_tokens": 272000,
@@ -8535,6 +8586,7 @@
     },
     "azure/us/gpt-5.1-codex-mini": {
         "cache_read_input_token_cost": 2.8e-08,
+        "deprecation_date": "2027-05-15",
         "input_cost_per_token": 2.75e-07,
         "litellm_provider": "azure",
         "max_input_tokens": 272000,
@@ -18196,6 +18248,7 @@
     },
     "gemini-2.5-flash": {
         "cache_read_input_token_cost": 3e-08,
+        "deprecation_date": "2026-10-20",
         "input_cost_per_audio_token": 1e-06,
         "input_cost_per_token": 3e-07,
         "litellm_provider": "vertex_ai-language-models",
@@ -18241,6 +18294,7 @@
     },
     "gemini-2.5-flash-image": {
         "cache_read_input_token_cost": 3e-08,
+        "deprecation_date": "2026-10-02",
         "input_cost_per_audio_token": 1e-06,
         "input_cost_per_token": 3e-07,
         "litellm_provider": "vertex_ai-language-models",
@@ -18634,6 +18688,7 @@
     },
     "gemini-2.5-flash-lite": {
         "cache_read_input_token_cost": 1e-08,
+        "deprecation_date": "2026-10-20",
         "input_cost_per_audio_token": 3e-07,
         "input_cost_per_token": 1e-07,
         "litellm_provider": "vertex_ai-language-models",
@@ -18907,6 +18962,7 @@
         "cache_read_input_token_cost": 1.25e-07,
         "cache_read_input_token_cost_above_200k_tokens": 2.5e-07,
         "cache_creation_input_token_cost_above_200k_tokens": 2.5e-07,
+        "deprecation_date": "2026-10-20",
         "input_cost_per_token": 1.25e-06,
         "input_cost_per_token_above_200k_tokens": 2.5e-06,
         "litellm_provider": "vertex_ai-language-models",
@@ -29699,6 +29755,7 @@
         ]
     },
     "multimodalembedding@001": {
+        "deprecation_date": "2027-04-01",
         "input_cost_per_character": 2e-07,
         "input_cost_per_image": 0.0001,
         "input_cost_per_token": 8e-07,
@@ -35410,7 +35467,7 @@
         "source": "https://docs.mistral.ai/capabilities/code_generation/"
     },
     "text-embedding-004": {
-        "deprecation_date": "2026-01-14",
+        "deprecation_date": "2027-04-01",
         "input_cost_per_character": 2.5e-08,
         "input_cost_per_token": 1e-07,
         "litellm_provider": "vertex_ai-embedding-models",
@@ -35422,6 +35479,7 @@
         "source": "https://cloud.google.com/vertex-ai/generative-ai/docs/learn/models"
     },
     "text-embedding-005": {
+        "deprecation_date": "2027-04-01",
         "input_cost_per_character": 2.5e-08,
         "input_cost_per_token": 1e-07,
         "litellm_provider": "vertex_ai-embedding-models",
@@ -35522,6 +35580,7 @@
         "output_cost_per_token": 0.0
     },
     "text-multilingual-embedding-002": {
+        "deprecation_date": "2027-04-01",
         "input_cost_per_character": 2.5e-08,
         "input_cost_per_token": 1e-07,
         "litellm_provider": "vertex_ai-embedding-models",
@@ -38958,6 +39017,7 @@
     },
     "vertex_ai/gemini-2.5-flash-image": {
         "cache_read_input_token_cost": 3e-08,
+        "deprecation_date": "2026-10-02",
         "input_cost_per_audio_token": 1e-06,
         "input_cost_per_token": 3e-07,
         "litellm_provider": "vertex_ai-language-models",
@@ -39883,6 +39943,7 @@
         "supports_tool_choice": true
     },
     "vertex_ai/veo-2.0-generate-001": {
+        "deprecation_date": "2026-06-30",
         "litellm_provider": "vertex_ai-video-models",
         "max_input_tokens": 1024,
         "max_tokens": 1024,
@@ -39897,6 +39958,7 @@
         ]
     },
     "vertex_ai/veo-3.0-fast-generate-001": {
+        "deprecation_date": "2026-06-30",
         "litellm_provider": "vertex_ai-video-models",
         "max_input_tokens": 1024,
         "max_tokens": 1024,
@@ -39911,6 +39973,7 @@
         ]
     },
     "vertex_ai/veo-3.0-generate-001": {
+        "deprecation_date": "2026-06-30",
         "litellm_provider": "vertex_ai-video-models",
         "max_input_tokens": 1024,
         "max_tokens": 1024,
@@ -41333,6 +41396,7 @@
     },
     "xai/grok-code-fast-1": {
         "cache_read_input_token_cost": 2e-07,
+        "deprecation_date": "2026-05-15",
         "input_cost_per_token": 1e-06,
         "litellm_provider": "xai",
         "max_input_tokens": 256000,
@@ -41353,6 +41417,7 @@
     },
     "xai/grok-code-fast-1-0825": {
         "cache_read_input_token_cost": 2e-07,
+        "deprecation_date": "2026-05-15",
         "input_cost_per_token": 1e-06,
         "litellm_provider": "xai",
         "max_input_tokens": 256000,
