@@ -5,8 +5,17 @@ import json
 import os
 import re
 import time
-from collections.abc import Callable, Iterable, Iterator
-from typing import Any, Final
+from typing import (
+    Any,
+    Callable,
+    Dict,
+    Iterable,
+    Iterator,
+    List,
+    Optional,
+    Tuple,
+    Union,
+)
 
 import httpx
 from httpx import Headers, Response
@@ -31,8 +40,8 @@ from litellm.litellm_core_utils.prompt_templates.common_utils import (
 )
 from litellm.llms.base_llm.chat.transformation import BaseLLMException
 from litellm.llms.base_llm.files.transformation import (
-    BaseFilesConfig,
     BaseFileUploadStream,
+    BaseFilesConfig,
     LiteLLMLoggingObj,
 )
 from litellm.llms.vertex_ai.common_utils import (
@@ -42,7 +51,6 @@ from litellm.llms.vertex_ai.gemini.transformation import _transform_request_body
 from litellm.llms.vertex_ai.gemini.vertex_and_google_ai_studio_gemini import (
     VertexGeminiConfig,
 )
-from litellm.types.files import StreamingMediaUploadConfig
 from litellm.types.llms.openai import (
     AllMessageValues,
     CreateFileRequest,
@@ -52,14 +60,15 @@ from litellm.types.llms.openai import (
     OpenAIFileObject,
     PathLike,
 )
+from litellm.types.files import StreamingMediaUploadConfig
 from litellm.types.llms.vertex_ai import GcsBucketResponse
 from litellm.types.utils import LlmProviders, ModelResponse
 
 from ..common_utils import VertexAIError
 from ..vertex_llm_base import VertexBase
 
-_GCP_LABEL_VALUE_MAX_LEN: Final = 63
-_CUSTOM_ID_RAW_LABEL_PREFIX: Final = "b32_"
+_GCP_LABEL_VALUE_MAX_LEN = 63
+_CUSTOM_ID_RAW_LABEL_PREFIX = "b32_"
 
 
 def _sanitize_gcp_label_value(value: str) -> str:
@@ -77,36 +86,36 @@ def _sanitize_gcp_label_value(value: str) -> str:
     Returns:
         A sanitized string that meets GCP label constraints
     """
-    sanitized: Final = re.sub(r"[^a-z0-9_-]", "_", value.lower())
+    sanitized = re.sub(r"[^a-z0-9_-]", "_", value.lower())
     return sanitized[:_GCP_LABEL_VALUE_MAX_LEN]
 
 
-def _encode_gcp_label_value_chunks(value: str) -> list[str]:
+def _encode_gcp_label_value_chunks(value: str) -> List[str]:
     """Encode arbitrary text across one or more GCP-label-safe values."""
-    max_encoded_len: Final = _GCP_LABEL_VALUE_MAX_LEN - len(_CUSTOM_ID_RAW_LABEL_PREFIX)
-    encoded: Final = base64.b32encode(value.encode("utf-8")).decode("ascii").rstrip("=").lower()
+    max_encoded_len = _GCP_LABEL_VALUE_MAX_LEN - len(_CUSTOM_ID_RAW_LABEL_PREFIX)
+    encoded = base64.b32encode(value.encode("utf-8")).decode("ascii").rstrip("=").lower()
     return [
         f"{_CUSTOM_ID_RAW_LABEL_PREFIX}{encoded[i : i + max_encoded_len]}"
         for i in range(0, len(encoded), max_encoded_len)
     ] or [_CUSTOM_ID_RAW_LABEL_PREFIX]
 
 
-def _decode_gcp_label_value_chunks(values: list[str]) -> str | None:
+def _decode_gcp_label_value_chunks(values: List[str]) -> Optional[str]:
     """Decode values produced by _encode_gcp_label_value_chunks."""
-    encoded_parts: Final = []
+    encoded_parts = []
     for value in values:
         if not value.startswith(_CUSTOM_ID_RAW_LABEL_PREFIX):
             return None
         encoded_parts.append(value[len(_CUSTOM_ID_RAW_LABEL_PREFIX) :])
-    encoded: Final = "".join(encoded_parts).upper()
-    padding: Final = "=" * (-len(encoded) % 8)
+    encoded = "".join(encoded_parts).upper()
+    padding = "=" * (-len(encoded) % 8)
     try:
         return base64.b32decode(encoded + padding).decode("utf-8")
     except Exception:
         return None
 
 
-def _set_litellm_batch_custom_id_labels(labels: dict[str, str], custom_id: Any) -> None:
+def _set_litellm_batch_custom_id_labels(labels: Dict[str, str], custom_id: Any) -> None:
     """
     Store OpenAI batch custom_id for Vertex batch correlation.
 
@@ -114,26 +123,26 @@ def _set_litellm_batch_custom_id_labels(labels: dict[str, str], custom_id: Any) 
     ``litellm_custom_id_raw`` encodes the original string for
     round-trip correlation in batch output transforms.
     """
-    custom_id_str: Final = str(custom_id)
+    custom_id_str = str(custom_id)
     labels["litellm_custom_id"] = _sanitize_gcp_label_value(custom_id_str)
-    raw_label_chunks: Final = _encode_gcp_label_value_chunks(custom_id_str)
+    raw_label_chunks = _encode_gcp_label_value_chunks(custom_id_str)
     labels["litellm_custom_id_raw"] = raw_label_chunks[0]
     for index, raw_label_chunk in enumerate(raw_label_chunks[1:], start=1):
         labels[f"litellm_custom_id_raw_{index}"] = raw_label_chunk
 
 
-def _get_litellm_batch_custom_id_from_labels(labels: dict[str, Any]) -> str:
+def _get_litellm_batch_custom_id_from_labels(labels: Dict[str, Any]) -> str:
     """Prefer encoded custom_id when present (see _set_litellm_batch_custom_id_labels)."""
-    raw: Final = labels.get("litellm_custom_id_raw")
+    raw = labels.get("litellm_custom_id_raw")
     if raw:
-        raw_chunks: Final = [str(raw)]
-        chunk_prefix: Final = "litellm_custom_id_raw_"
-        indexed_chunks: Final = []
+        raw_chunks = [str(raw)]
+        chunk_prefix = "litellm_custom_id_raw_"
+        indexed_chunks = []
         for key, value in labels.items():
             if key.startswith(chunk_prefix) and key[len(chunk_prefix) :].isdigit():
                 indexed_chunks.append((int(key[len(chunk_prefix) :]), str(value)))
         raw_chunks.extend(raw_label_chunk for _, raw_label_chunk in sorted(indexed_chunks, key=lambda item: item[0]))
-        decoded: Final = _decode_gcp_label_value_chunks(raw_chunks)
+        decoded = _decode_gcp_label_value_chunks(raw_chunks)
         if decoded is not None:
             return decoded
         return str(raw)
@@ -141,9 +150,9 @@ def _get_litellm_batch_custom_id_from_labels(labels: dict[str, Any]) -> str:
 
 
 def _openai_batch_jsonl_entry_to_vertex_wrapped_request(
-    openai_entry: dict[str, Any],
-    map_openai_to_vertex_params: Callable[[dict[str, Any]], dict[str, Any]],
-) -> dict[str, Any]:
+    openai_entry: Dict[str, Any],
+    map_openai_to_vertex_params: Callable[[Dict[str, Any]], Dict[str, Any]],
+) -> Dict[str, Any]:
     """
     Transforms a single OpenAI JSONL batch entry into its Vertex wrapped request.
 
@@ -151,8 +160,8 @@ def _openai_batch_jsonl_entry_to_vertex_wrapped_request(
     Example Vertex jsonl
     {"request":{"contents": [{"role": "user", "parts": [{"text": "What is the relation between the following video and image samples?"}, {"fileData": {"fileUri": "gs://cloud-samples-data/generative-ai/video/animals.mp4", "mimeType": "video/mp4"}}, {"fileData": {"fileUri": "gs://cloud-samples-data/generative-ai/image/cricket.jpeg", "mimeType": "image/jpeg"}}]}]}}
     """
-    openai_request_body: Final = openai_entry.get("body") or {}
-    vertex_request_body: Final = _transform_request_body(
+    openai_request_body = openai_entry.get("body") or {}
+    vertex_request_body = _transform_request_body(
         messages=openai_request_body.get("messages", []),
         model=openai_request_body.get("model", ""),
         optional_params=map_openai_to_vertex_params(openai_request_body),
@@ -161,7 +170,7 @@ def _openai_batch_jsonl_entry_to_vertex_wrapped_request(
         cached_content=None,
     )
 
-    custom_id: Final = openai_entry.get("custom_id")
+    custom_id = openai_entry.get("custom_id")
     if custom_id is not None:
         if "labels" not in vertex_request_body:
             vertex_request_body["labels"] = {}
@@ -170,7 +179,7 @@ def _openai_batch_jsonl_entry_to_vertex_wrapped_request(
     return {"request": vertex_request_body}
 
 
-def _iter_stripped_lines(raw_lines: Iterable[str | bytes]) -> Iterator[str]:
+def _iter_stripped_lines(raw_lines: Iterable[Union[str, bytes]]) -> Iterator[str]:
     """Decode (when needed), strip, and drop blank lines from an iterable of lines."""
     for raw in raw_lines:
         line = raw.decode("utf-8") if isinstance(raw, (bytes, bytearray)) else raw
@@ -193,7 +202,7 @@ def _iter_openai_jsonl_lines(openai_file_content: FileTypes) -> Iterator[str]:
     if isinstance(content, (bytes, bytearray)):
         # Scan for newlines in place so a large in-memory payload is not copied
         # into a BytesIO just to iterate it line by line.
-        newline: Final = ord("\n")
+        newline = ord("\n")
         start, length = 0, len(content)
         while start < length:
             idx = content.find(newline, start)
@@ -220,7 +229,7 @@ def _iter_openai_jsonl_lines(openai_file_content: FileTypes) -> Iterator[str]:
         # object name, then the body stream), so it must rewind to 0. A
         # non-seekable handle would silently resume mid-stream and drop the
         # already-consumed first row, so reject it loudly instead.
-        seek: Final = getattr(content, "seek", None)
+        seek = getattr(content, "seek", None)
         if seek is None:
             raise ValueError(
                 "Batch upload file handle must be seekable; got a non-seekable "
@@ -241,7 +250,7 @@ def _iter_openai_jsonl_lines(openai_file_content: FileTypes) -> Iterator[str]:
 
 def _iter_openai_jsonl_entries(
     openai_file_content: FileTypes,
-) -> Iterator[dict[str, Any]]:
+) -> Iterator[Dict[str, Any]]:
     for line in _iter_openai_jsonl_lines(openai_file_content):
         yield json.loads(line)
 
@@ -257,7 +266,7 @@ class _OpenAIToVertexBatchUploadStream(BaseFileUploadStream):
     def __init__(
         self,
         openai_file_content: FileTypes,
-        map_openai_to_vertex_params: Callable[[dict[str, Any]], dict[str, Any]],
+        map_openai_to_vertex_params: Callable[[Dict[str, Any]], Dict[str, Any]],
     ) -> None:
         self._openai_file_content = openai_file_content
         self._map_openai_to_vertex_params = map_openai_to_vertex_params
@@ -290,11 +299,11 @@ class VertexAIFilesConfig(VertexBase, BaseFilesConfig):
         self,
         headers: dict,
         model: str,
-        messages: list[AllMessageValues],
+        messages: List[AllMessageValues],
         optional_params: dict,
         litellm_params: dict,
-        api_key: str | None = None,
-        api_base: str | None = None,
+        api_key: Optional[str] = None,
+        api_base: Optional[str] = None,
     ) -> dict:
         if not api_key:
             api_key, _ = self.get_access_token(
@@ -308,7 +317,7 @@ class VertexAIFilesConfig(VertexBase, BaseFilesConfig):
 
     def _get_gcs_object_name_from_batch_jsonl(
         self,
-        openai_jsonl_content: list[dict[str, Any]],
+        openai_jsonl_content: List[Dict[str, Any]],
     ) -> str:
         """
         Gets a unique GCS object name for the VertexAI batch prediction job
@@ -318,8 +327,8 @@ class VertexAIFilesConfig(VertexBase, BaseFilesConfig):
         _model = openai_jsonl_content[0].get("body", {}).get("model", "")
         if "publishers/google/models" not in _model:
             _model = f"publishers/google/models/{_model}"
-        safe_model_path: Final = sanitize_cloud_object_path(_model, fallback="model")
-        object_name: Final = f"{VERTEX_AI_MANAGED_GCS_PREFIX}{safe_model_path}/{uuid.uuid4()}"
+        safe_model_path = sanitize_cloud_object_path(_model, fallback="model")
+        object_name = f"{VERTEX_AI_MANAGED_GCS_PREFIX}{safe_model_path}/{uuid.uuid4()}"
         return object_name
 
     def get_object_name(self, file_data: FileTypes, purpose: str) -> str:
@@ -331,7 +340,7 @@ class VertexAIFilesConfig(VertexBase, BaseFilesConfig):
         """
         if purpose == "batch":
             ## 1. If jsonl, derive the object name from the first entry's model
-            first_entry: Final = next(_iter_openai_jsonl_entries(file_data), None)
+            first_entry = next(_iter_openai_jsonl_entries(file_data), None)
             if first_entry is not None:
                 return self._get_gcs_object_name_from_batch_jsonl([first_entry])
 
@@ -343,8 +352,8 @@ class VertexAIFilesConfig(VertexBase, BaseFilesConfig):
             fallback_filename="file",
         )
 
-    def _get_configured_bucket_name(self, litellm_params: dict) -> str:
-        bucket_name: Final = (
+    def _get_configured_bucket_name(self, litellm_params: Dict) -> str:
+        bucket_name = (
             litellm_params.get("gcs_bucket_name") or litellm_params.get("bucket_name") or os.getenv("GCS_BUCKET_NAME")
         )
         if not bucket_name:
@@ -353,11 +362,11 @@ class VertexAIFilesConfig(VertexBase, BaseFilesConfig):
 
     def get_complete_file_url(
         self,
-        api_base: str | None,
-        api_key: str | None,
+        api_base: Optional[str],
+        api_key: Optional[str],
         model: str,
-        optional_params: dict,
-        litellm_params: dict,
+        optional_params: Dict,
+        litellm_params: Dict,
         data: CreateFileRequest,
     ) -> str:
         """
@@ -365,8 +374,8 @@ class VertexAIFilesConfig(VertexBase, BaseFilesConfig):
         """
         bucket_name = self._get_configured_bucket_name(litellm_params)
         bucket_name, object_prefix = split_configured_cloud_bucket_name(bucket_name)
-        file_data: Final = data.get("file")
-        purpose: Final = data.get("purpose")
+        file_data = data.get("file")
+        purpose = data.get("purpose")
         if file_data is None:
             raise ValueError("file is required")
         if purpose is None:
@@ -374,15 +383,15 @@ class VertexAIFilesConfig(VertexBase, BaseFilesConfig):
         object_name = self.get_object_name(file_data, purpose)
         if object_prefix:
             object_name = f"{object_prefix}/{object_name}"
-        encoded_object_name: Final = encode_gcs_object_name_for_url(object_name)
-        endpoint: Final = f"upload/storage/v1/b/{bucket_name}/o?uploadType=media&name={encoded_object_name}"
+        encoded_object_name = encode_gcs_object_name_for_url(object_name)
+        endpoint = f"upload/storage/v1/b/{bucket_name}/o?uploadType=media&name={encoded_object_name}"
         api_base = api_base or "https://storage.googleapis.com"
         if not api_base:
             raise ValueError("api_base is required")
 
         return f"{api_base}/{endpoint}"
 
-    def get_supported_openai_params(self, model: str) -> list[OpenAICreateFileRequestOptionalParams]:
+    def get_supported_openai_params(self, model: str) -> List[OpenAICreateFileRequestOptionalParams]:
         return []
 
     def map_openai_params(
@@ -396,8 +405,8 @@ class VertexAIFilesConfig(VertexBase, BaseFilesConfig):
 
     def _map_openai_to_vertex_params(
         self,
-        openai_request_body: dict[str, Any],
-    ) -> dict[str, Any]:
+        openai_request_body: Dict[str, Any],
+    ) -> Dict[str, Any]:
         """
         wrapper to call VertexGeminiConfig.map_openai_params
         """
@@ -405,9 +414,9 @@ class VertexAIFilesConfig(VertexBase, BaseFilesConfig):
             VertexGeminiConfig,
         )
 
-        config: Final = VertexGeminiConfig()
-        _model: Final = openai_request_body.get("model", "")
-        vertex_params: Final = config.map_openai_params(
+        config = VertexGeminiConfig()
+        _model = openai_request_body.get("model", "")
+        vertex_params = config.map_openai_params(
             model=_model,
             non_default_params=openai_request_body,
             optional_params={},
@@ -421,7 +430,7 @@ class VertexAIFilesConfig(VertexBase, BaseFilesConfig):
         create_file_data: CreateFileRequest,
         optional_params: dict,
         litellm_params: dict,
-    ) -> bytes | str | dict:
+    ) -> Union[bytes, str, dict]:
         """
         2 Cases:
         1. Handle basic file upload
@@ -429,7 +438,7 @@ class VertexAIFilesConfig(VertexBase, BaseFilesConfig):
            in a single media request so large uploads stay memory-bounded without
            the per-chunk round-trips of a resumable session.
         """
-        file_data: Final = create_file_data.get("file")
+        file_data = create_file_data.get("file")
         if file_data is None:
             raise ValueError("file is required")
 
@@ -448,14 +457,14 @@ class VertexAIFilesConfig(VertexBase, BaseFilesConfig):
                 )
             }
 
-        extracted_file_data_content: Final = extract_file_data(file_data).get("content")
+        extracted_file_data_content = extract_file_data(file_data).get("content")
         if isinstance(extracted_file_data_content, bytes):
             return extracted_file_data_content
         raise ValueError("Unsupported file content type")
 
     def transform_create_file_response(
         self,
-        model: str | None,
+        model: Optional[str],
         raw_response: Response,
         logging_obj: LiteLLMLoggingObj,
         litellm_params: dict,
@@ -463,10 +472,10 @@ class VertexAIFilesConfig(VertexBase, BaseFilesConfig):
         """
         Transform VertexAI File upload response into OpenAI-style FileObject
         """
-        response_json: Final = raw_response.json()
+        response_json = raw_response.json()
 
         try:
-            response_object: Final = GcsBucketResponse(**response_json)
+            response_object = GcsBucketResponse(**response_json)  # type: ignore
         except Exception as e:
             raise VertexAIError(
                 status_code=raw_response.status_code,
@@ -490,14 +499,14 @@ class VertexAIFilesConfig(VertexBase, BaseFilesConfig):
             object="file",
         )
 
-    def get_error_class(self, error_message: str, status_code: int, headers: dict | Headers) -> BaseLLMException:
+    def get_error_class(self, error_message: str, status_code: int, headers: Union[Dict, Headers]) -> BaseLLMException:
         return VertexAIError(status_code=status_code, message=error_message, headers=headers)
 
-    def _parse_gcs_uri(self, file_id: str, litellm_params: dict | None = None) -> tuple[str, str]:
+    def _parse_gcs_uri(self, file_id: str, litellm_params: Optional[Dict] = None) -> Tuple[str, str]:
         """
         Validate a managed GCS file_id and return (bucket, url-encoded-object-path).
         """
-        configured_bucket_name: Final = self._get_configured_bucket_name(litellm_params or {})
+        configured_bucket_name = self._get_configured_bucket_name(litellm_params or {})
         bucket_name, object_path = validate_managed_cloud_file_id(
             file_id=file_id,
             scheme="gs://",
@@ -514,7 +523,7 @@ class VertexAIFilesConfig(VertexBase, BaseFilesConfig):
         litellm_params: dict,
     ) -> tuple[str, dict]:
         bucket, encoded_object = self._parse_gcs_uri(file_id, litellm_params)
-        url: Final = f"https://storage.googleapis.com/storage/v1/b/{bucket}/o/{encoded_object}"
+        url = f"https://storage.googleapis.com/storage/v1/b/{bucket}/o/{encoded_object}"
         return url, {}
 
     def transform_retrieve_file_response(
@@ -523,7 +532,7 @@ class VertexAIFilesConfig(VertexBase, BaseFilesConfig):
         logging_obj: LiteLLMLoggingObj,
         litellm_params: dict,
     ) -> OpenAIFileObject:
-        response_json: Final = raw_response.json()
+        response_json = raw_response.json()
         gcs_id = response_json.get("id", "")
         gcs_id = "/".join(gcs_id.split("/")[:-1]) if gcs_id else ""
         return OpenAIFileObject(
@@ -546,7 +555,7 @@ class VertexAIFilesConfig(VertexBase, BaseFilesConfig):
         litellm_params: dict,
     ) -> tuple[str, dict]:
         bucket, encoded_object = self._parse_gcs_uri(file_id, litellm_params)
-        url: Final = f"https://storage.googleapis.com/storage/v1/b/{bucket}/o/{encoded_object}"
+        url = f"https://storage.googleapis.com/storage/v1/b/{bucket}/o/{encoded_object}"
         return url, {}
 
     def transform_delete_file_response(
@@ -557,18 +566,18 @@ class VertexAIFilesConfig(VertexBase, BaseFilesConfig):
     ) -> FileDeleted:
         file_id = "deleted"
         if hasattr(raw_response, "request") and raw_response.request:
-            url: Final = str(raw_response.request.url)
+            url = str(raw_response.request.url)
             if "/b/" in url and "/o/" in url:
                 import urllib.parse
 
-                bucket_part: Final = url.split("/b/")[-1].split("/o/")[0]
-                encoded_name: Final = url.split("/o/")[-1].split("?")[0]
+                bucket_part = url.split("/b/")[-1].split("/o/")[0]
+                encoded_name = url.split("/o/")[-1].split("?")[0]
                 file_id = f"gs://{bucket_part}/{urllib.parse.unquote(encoded_name)}"
         return FileDeleted(id=file_id, deleted=True, object="file")
 
     def transform_list_files_request(
         self,
-        purpose: str | None,
+        purpose: Optional[str],
         optional_params: dict,
         litellm_params: dict,
     ) -> tuple[str, dict]:
@@ -579,7 +588,7 @@ class VertexAIFilesConfig(VertexBase, BaseFilesConfig):
         raw_response: Response,
         logging_obj: LiteLLMLoggingObj,
         litellm_params: dict,
-    ) -> list[OpenAIFileObject]:
+    ) -> List[OpenAIFileObject]:
         raise NotImplementedError("VertexAIFilesConfig does not support file listing")
 
     def transform_file_content_request(
@@ -588,9 +597,9 @@ class VertexAIFilesConfig(VertexBase, BaseFilesConfig):
         optional_params: dict,
         litellm_params: dict,
     ) -> tuple[str, dict]:
-        file_id: Final = file_content_request.get("file_id", "")
+        file_id = file_content_request.get("file_id", "")
         bucket, encoded_object = self._parse_gcs_uri(file_id, litellm_params)
-        url: Final = f"https://storage.googleapis.com/storage/v1/b/{bucket}/o/{encoded_object}?alt=media"
+        url = f"https://storage.googleapis.com/storage/v1/b/{bucket}/o/{encoded_object}?alt=media"
         return url, {}
 
     def transform_file_content_response(
@@ -615,19 +624,19 @@ class VertexAIFilesConfig(VertexBase, BaseFilesConfig):
                 return HttpxBinaryResponseContent(response=raw_response)
 
             # Try to transform batch output if it's a JSONL file
-            content: Final = raw_response.content
+            content = raw_response.content
             if content:
-                transformed_content: Final = self._try_transform_vertex_batch_output_to_openai(
+                transformed_content = self._try_transform_vertex_batch_output_to_openai(
                     content=content,
                     logging_obj=logging_obj,
                 )
                 if transformed_content != content:
                     # Create a new response with transformed content and updated Content-Length
                     # Update headers with correct Content-Length
-                    new_headers: Final = dict(raw_response.headers)
+                    new_headers = dict(raw_response.headers)
                     new_headers["content-length"] = str(len(transformed_content))
 
-                    mock_response: Final = httpx.Response(
+                    mock_response = httpx.Response(
                         status_code=raw_response.status_code,
                         content=transformed_content,
                         headers=new_headers,
@@ -641,7 +650,7 @@ class VertexAIFilesConfig(VertexBase, BaseFilesConfig):
         return HttpxBinaryResponseContent(response=raw_response)
 
     def _try_transform_vertex_batch_output_to_openai(
-        self, content: bytes, logging_obj: LiteLLMLoggingObj | None = None
+        self, content: bytes, logging_obj: Optional[LiteLLMLoggingObj] = None
     ) -> bytes:
         """
         Try to transform Vertex AI batch output to OpenAI format.
@@ -672,9 +681,9 @@ class VertexAIFilesConfig(VertexBase, BaseFilesConfig):
             # as large as the (multi-GB) input, so splitting into a list of rows
             # and building a second list of transformed rows peaks at several full
             # copies and OOMs on retrieval.
-            lines: Final = _iter_openai_jsonl_lines(content)
+            lines = _iter_openai_jsonl_lines(content)
             try:
-                first_line: Final = next(lines)
+                first_line = next(lines)
             except StopIteration:
                 return content
 
@@ -682,8 +691,8 @@ class VertexAIFilesConfig(VertexBase, BaseFilesConfig):
             # discriminating fields. Anything else (e.g. a binary file whose
             # first line is not valid UTF-8/JSON) raises and falls through to the
             # passthrough below, leaving the content untouched.
-            first_row: Final = json.loads(first_line)
-            is_vertex_batch_output: Final = (
+            first_row = json.loads(first_line)
+            is_vertex_batch_output = (
                 "request" in first_row
                 and "response" in first_row
                 and "processed_time" in first_row
@@ -696,11 +705,11 @@ class VertexAIFilesConfig(VertexBase, BaseFilesConfig):
             if not is_vertex_batch_output:
                 return content
 
-            vertex_gemini_config: Final = VertexGeminiConfig()
+            vertex_gemini_config = VertexGeminiConfig()
             # Use a fresh Logging object for the per-row transform so we never
             # mutate the caller's (which already ran pre_call with its own
             # model/start_time/optional_params).
-            batch_transform_logging_obj: Final = Logging(
+            batch_transform_logging_obj = Logging(
                 model="",
                 messages=[],
                 stream=False,
@@ -710,7 +719,7 @@ class VertexAIFilesConfig(VertexBase, BaseFilesConfig):
                 function_id="",
             )
             batch_transform_logging_obj.optional_params = {}
-            mock_httpx_response: Final = httpx.Response(
+            mock_httpx_response = httpx.Response(
                 status_code=200,
                 headers={"content-type": "application/json"},
                 request=httpx.Request(method="POST", url="https://example.com"),
@@ -742,23 +751,23 @@ class VertexAIFilesConfig(VertexBase, BaseFilesConfig):
 
     def _transform_single_vertex_batch_output_to_openai(
         self,
-        vertex_output: dict[str, Any],
+        vertex_output: Dict[str, Any],
         vertex_gemini_config: VertexGeminiConfig,
         logging_obj: Logging,
         mock_httpx_response: httpx.Response,
-    ) -> dict[str, Any]:
+    ) -> Dict[str, Any]:
         """
         Transform a single Vertex AI batch output line to OpenAI format.
         Uses the existing VertexGeminiConfig transformation for the response.
         """
         # Extract custom_id from request labels (prefer raw for OpenAI round-trip)
-        request_data: Final = vertex_output.get("request", {})
-        labels: Final = request_data.get("labels", {}) or {}
-        custom_id: Final = _get_litellm_batch_custom_id_from_labels(labels)
+        request_data = vertex_output.get("request", {})
+        labels = request_data.get("labels", {}) or {}
+        custom_id = _get_litellm_batch_custom_id_from_labels(labels)
 
         # Check if there's an error
-        status: Final = vertex_output.get("status", "")
-        has_error: Final = bool(status)
+        status = vertex_output.get("status", "")
+        has_error = bool(status)
 
         if has_error:
             return {
@@ -772,7 +781,7 @@ class VertexAIFilesConfig(VertexBase, BaseFilesConfig):
             }
 
         # Transform successful response using existing transformation
-        vertex_response: Final = vertex_output.get("response", {})
+        vertex_response = vertex_output.get("response", {})
 
         # Extract model from response
         model = vertex_response.get("modelVersion", "gemini-1.5-flash-001")
@@ -781,7 +790,7 @@ class VertexAIFilesConfig(VertexBase, BaseFilesConfig):
 
         try:
             # Use existing VertexGeminiConfig transformation
-            model_response: Final = ModelResponse()
+            model_response = ModelResponse()
 
             transformed_response = vertex_gemini_config._transform_google_generate_content_to_openai_model_response(
                 completion_response=vertex_response,
@@ -792,7 +801,7 @@ class VertexAIFilesConfig(VertexBase, BaseFilesConfig):
             )
 
             # Convert ModelResponse to dict
-            response_dict: Final = transformed_response.model_dump()
+            response_dict = transformed_response.model_dump()
 
             # Return in OpenAI batch format
             return {
@@ -813,6 +822,6 @@ class VertexAIFilesConfig(VertexBase, BaseFilesConfig):
                 "response": None,
                 "error": {
                     "code": "transformation_error",
-                    "message": f"Failed to transform response: {e}",
+                    "message": f"Failed to transform response: {str(e)}",
                 },
             }
