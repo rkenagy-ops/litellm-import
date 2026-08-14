@@ -341,6 +341,10 @@ describe("UsagePage", () => {
   };
 
   beforeEach(() => {
+    // UsagePageView now persists the selected view/tab/date-range to
+    // localStorage; without clearing it here, whichever test runs first
+    // pollutes every test after it in this file.
+    localStorage.clear();
     mockUseAuthorized.mockReturnValue({
       isLoading: false,
       isAuthorized: true,
@@ -1195,6 +1199,34 @@ describe("UsagePage", () => {
       expect(screen.getByText("Key Activity")).toBeInTheDocument();
       expect(screen.getByText("MCP Server Activity")).toBeInTheDocument();
       expect(screen.getByText("Endpoint Activity")).toBeInTheDocument();
+    });
+
+    it("should persist the selected activity tab across a reload", async () => {
+      const { unmount } = renderWithProviders(<UsagePage {...defaultProps} />);
+
+      await waitFor(() => {
+        expect(mockUserDailyActivityAggregatedCall).toHaveBeenCalled();
+      });
+
+      act(() => {
+        fireEvent.click(screen.getByText("Model Activity"));
+      });
+
+      await waitFor(() => {
+        expect(localStorage.getItem("litellmUsageActivityTab")).toBe("models");
+      });
+
+      unmount();
+      mockUserDailyActivityAggregatedCall.mockClear();
+
+      renderWithProviders(<UsagePage {...defaultProps} />);
+
+      await waitFor(() => {
+        expect(mockUserDailyActivityAggregatedCall).toHaveBeenCalled();
+      });
+
+      expect(screen.getByRole("tab", { name: "Model Activity" })).toHaveAttribute("aria-selected", "true");
+      expect(screen.getByRole("tab", { name: "Cost" })).toHaveAttribute("aria-selected", "false");
     });
   });
 });
