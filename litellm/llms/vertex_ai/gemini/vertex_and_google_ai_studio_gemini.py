@@ -6,7 +6,7 @@ import time
 from collections.abc import Callable, Mapping, Sequence
 from copy import deepcopy
 from functools import partial
-from typing import TYPE_CHECKING, Any, Final, Literal, Optional, Union, cast
+from typing import TYPE_CHECKING, Any, ClassVar, Final, Literal, Optional, Union, cast
 
 import httpx
 
@@ -56,6 +56,7 @@ from litellm.types.llms.vertex_ai import (
     FunctionCallingConfig,
     FunctionDeclaration,
     GeminiThinkingConfig,
+    GeminiThinkingLevel,
     GenerateContentResponseBody,
     HttpxPartType,
     LogprobsResult,
@@ -194,6 +195,7 @@ class VertexGeminiConfig(VertexAIBaseConfig, BaseConfig):
     frequency_penalty: float | None = None
     presence_penalty: float | None = None
     seed: int | None = None
+    _model_catalog_provider: ClassVar[str] = "vertex_ai"
 
     def __init__(
         self,
@@ -842,8 +844,9 @@ class VertexGeminiConfig(VertexAIBaseConfig, BaseConfig):
         else:
             raise ValueError(f"Invalid reasoning effort: {reasoning_effort}")
 
-    @staticmethod
+    @classmethod
     def _map_reasoning_effort_to_thinking_level(
+        cls,
         reasoning_effort: str,
         model: str | None = None,
     ) -> GeminiThinkingConfig:
@@ -856,39 +859,102 @@ class VertexGeminiConfig(VertexAIBaseConfig, BaseConfig):
         Returns:
             GeminiThinkingConfig with thinkingLevel and includeThoughts
         """
-        # Check if this is gemini-3-flash which supports MINIMAL thinking level
-        # Covers gemini-3-flash, gemini-3-flash-preview, gemini-3.1-flash, gemini-3.1-flash-lite-preview,
-        # gemini-3.5-flash, and any future 3.x-flash variants.
-        is_gemini3flash: Final = model and ("flash" in model.lower() and "gemini-3" in model.lower())
-        is_gemini31pro: Final = model and ("gemini-3.1-pro-preview" in model.lower())
-        if reasoning_effort == "minimal":
-            if is_gemini3flash:
-                return {"thinkingLevel": "minimal", "includeThoughts": True}
-            else:
-                return {"thinkingLevel": "low", "includeThoughts": True}
-        elif reasoning_effort == "low":
-            return {"thinkingLevel": "low", "includeThoughts": True}
-        elif reasoning_effort == "medium":
-            if is_gemini31pro or is_gemini3flash:
-                return {"thinkingLevel": "medium", "includeThoughts": True}
-            else:
-                return {"thinkingLevel": "high", "includeThoughts": True}
-        elif reasoning_effort == "high":
-            return {"thinkingLevel": "high", "includeThoughts": True}
-        elif reasoning_effort == "disable":
-            # Gemini 3 cannot fully disable thinking, so we use "minimal" for gemini-3-flash-preview, "low" for others
-            if is_gemini3flash:
-                return {"thinkingLevel": "minimal", "includeThoughts": False}
-            else:
-                return {"thinkingLevel": "low", "includeThoughts": False}
-        elif reasoning_effort == "none":
-            # For gemini-3-flash-preview, use "minimal" instead of "low"
-            if is_gemini3flash:
-                return {"thinkingLevel": "minimal", "includeThoughts": False}
-            else:
-                return {"thinkingLevel": "low", "includeThoughts": False}
-        else:
-            raise ValueError(f"Invalid reasoning effort: {reasoning_effort}")
+        thinking_level: Final = cls._get_thinking_level(reasoning_effort, model)
+        include_thoughts: Final = reasoning_effort not in ("disable", "none")
+        return {"thinkingLevel": thinking_level, "includeThoughts": include_thoughts}
+
+    @classmethod
+    def _get_thinking_level(
+        cls,
+        reasoning_effort: str,
+        model: str | None,
+    ) -> GeminiThinkingLevel:
+        default_thinking_level: Final = cls._get_default_thinking_level(reasoning_effort, model)
+        catalog_thinking_level: Final = cls._get_catalog_thinking_level(
+            model,
+            reasoning_effort,
+        )
+        return catalog_thinking_level or default_thinking_level
+
+    @staticmethod
+    def _get_default_thinking_level(
+        reasoning_effort: str,
+        model: str | None,
+    ) -> GeminiThinkingLevel:
+        normalized_model: Final = model.lower() if model else ""
+        is_gemini3flash: Final = "flash" in normalized_model and "gemini-3" in normalized_model
+        is_gemini37flash: Final = "gemini-3.7-flash" in normalized_model
+        if reasoning_effort in ("minimal", "disable", "none"):
+            return "minimal" if is_gemini3flash and not is_gemini37flash else "low"
+        if reasoning_effort == "low":
+            return "low"
+        if reasoning_effort == "medium":
+            is_gemini31pro: Final = "gemini-3.1-pro-preview" in normalized_model
+            return "medium" if is_gemini31pro or is_gemini3flash else "high"
+        if reasoning_effort == "high":
+            return "high"
+        raise ValueError(f"Invalid reasoning effort: {reasoning_effort}")
+
+    @classmethod
+    def _get_catalog_thinking_level(
+        cls,
+        model: str | None,
+        reasoning_effort: str,
+    ) -> GeminiThinkingLevel | None:
+        if not model:
+            return None
+        model_parts: Final = model.partition("/")
+        model_prefix: Final = model_parts[0]
+        separator: Final = model_parts[1]
+        bare_model: Final = model_parts[2]
+        if separator and model_prefix not in (
+            "vertex_ai",
+            "vertex_ai_beta",
+            "gemini",
+        ):
+            return cls._get_catalog_thinking_level_for_model(
+                model,
+                reasoning_effort,
+                catalog_provider=None,
+            )
+        catalog_model: Final = bare_model if separator else model
+        catalog_provider: Final = model_prefix if separator else cls._model_catalog_provider
+        return cls._get_catalog_thinking_level_for_model(
+            catalog_model,
+            reasoning_effort,
+            catalog_provider,
+        )
+
+    @staticmethod
+    def _get_catalog_thinking_level_for_model(
+        model: str,
+        reasoning_effort: str,
+        catalog_provider: str | None,
+    ) -> GeminiThinkingLevel | None:
+        try:
+            model_info: Final = litellm.get_model_info(
+                model,
+                custom_llm_provider=catalog_provider,
+            )
+        except Exception:  # noqa: BLE001  # custom model maps can raise arbitrary lookup errors
+            return None
+        if catalog_provider is None and model_info["key"].lower() != model.lower():
+            return None
+        provider_specific_entry: Final = model_info.get("provider_specific_entry")
+        if not isinstance(provider_specific_entry, dict):
+            return None
+        reasoning_effort_mapping: Final[object] = provider_specific_entry.get("reasoning_effort_to_thinking_level")
+        if not isinstance(reasoning_effort_mapping, dict):
+            return None
+        thinking_level: Final[object] = reasoning_effort_mapping.get(reasoning_effort)
+        if isinstance(thinking_level, str) and thinking_level in (
+            "minimal",
+            "low",
+            "medium",
+            "high",
+        ):
+            return thinking_level
+        return None
 
     @staticmethod
     def _is_thinking_budget_zero(thinking_budget: int | None) -> bool:
@@ -934,8 +1000,9 @@ class VertexGeminiConfig(VertexAIBaseConfig, BaseConfig):
                     status_code=400,
                 )
 
-    @staticmethod
+    @classmethod
     def _map_thinking_param(
+        cls,
         thinking_param: AnthropicThinkingParam,
         model: str | None = None,
     ) -> GeminiThinkingConfig:
@@ -953,8 +1020,7 @@ class VertexGeminiConfig(VertexAIBaseConfig, BaseConfig):
                     params["includeThoughts"] = True
                     # Follow provider defaults unless explicitly opted into legacy behavior.
                     if litellm.enable_gemini_default_thinking_level_low is True:
-                        is_gemini3flash: Final = "gemini-3" in model.lower() and "flash" in model.lower()
-                        params["thinkingLevel"] = "minimal" if is_gemini3flash else "low"
+                        params["thinkingLevel"] = cls._get_thinking_level("minimal", model)
             else:
                 # Thinking disabled
                 params["includeThoughts"] = False
@@ -1167,7 +1233,7 @@ class VertexGeminiConfig(VertexAIBaseConfig, BaseConfig):
                         param_description="thinking_budget",
                     )
                     if VertexGeminiConfig._is_gemini_3_or_newer(model):
-                        optional_params["thinkingConfig"] = VertexGeminiConfig._map_reasoning_effort_to_thinking_level(
+                        optional_params["thinkingConfig"] = self._map_reasoning_effort_to_thinking_level(
                             effort_value, model
                         )
                     else:
@@ -1181,7 +1247,7 @@ class VertexGeminiConfig(VertexAIBaseConfig, BaseConfig):
                     param_name="thinking",
                     param_description="thinking_budget",
                 )
-                optional_params["thinkingConfig"] = VertexGeminiConfig._map_thinking_param(
+                optional_params["thinkingConfig"] = self._map_thinking_param(
                     cast(AnthropicThinkingParam, value),
                     model=model,
                 )

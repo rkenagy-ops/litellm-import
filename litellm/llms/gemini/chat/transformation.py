@@ -1,4 +1,4 @@
-from typing import Final, cast
+from typing import ClassVar, Final, cast
 
 import litellm
 from litellm.litellm_core_utils.prompt_templates.factory import (
@@ -40,6 +40,8 @@ class GoogleAIStudioGeminiConfig(VertexGeminiConfig):
 
     Note: Please make sure to modify the default parameters as required for your use case.
     """
+
+    _model_catalog_provider: ClassVar[str] = "gemini"
 
     temperature: float | None = None
     max_output_tokens: int | None = None

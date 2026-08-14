@@ -19334,6 +19334,13 @@
         "output_cost_per_token": 3.75e-06,
         "output_cost_per_token_batches": 1.875e-06,
         "output_cost_per_token_flex": 1.875e-06,
+        "provider_specific_entry": {
+            "reasoning_effort_to_thinking_level": {
+                "disable": "low",
+                "minimal": "low",
+                "none": "low"
+            }
+        },
         "source": "https://cloud.google.com/vertex-ai/generative-ai/pricing",
         "supported_endpoints": [
             "/v1/chat/completions",
@@ -21063,6 +21070,13 @@
         "output_cost_per_token": 3.75e-06,
         "output_cost_per_token_batches": 1.875e-06,
         "output_cost_per_token_flex": 1.875e-06,
+        "provider_specific_entry": {
+            "reasoning_effort_to_thinking_level": {
+                "disable": "low",
+                "minimal": "low",
+                "none": "low"
+            }
+        },
         "rpm": 2000,
         "source": "https://ai.google.dev/pricing/gemini-3",
         "supported_endpoints": [
@@ -21455,6 +21469,13 @@
         "output_cost_per_token": 3.75e-06,
         "output_cost_per_token_batches": 1.875e-06,
         "output_cost_per_token_flex": 1.875e-06,
+        "provider_specific_entry": {
+            "reasoning_effort_to_thinking_level": {
+                "disable": "low",
+                "minimal": "low",
+                "none": "low"
+            }
+        },
         "source": "https://ai.google.dev/pricing/gemini-3",
         "supported_endpoints": [
             "/v1/chat/completions",
