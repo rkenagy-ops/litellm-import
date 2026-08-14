@@ -1,4 +1,5 @@
 from collections.abc import Mapping
+from itertools import chain
 from typing import Final
 from urllib.parse import parse_qs
 
@@ -18,11 +19,22 @@ _PASS_THROUGH_PROTECTED_HEADERS: Final[frozenset] = frozenset(
         "x-goog-api-key",
         "host",
         "content-length",
+        "accept-encoding",
     }
 )
 
 # Header name prefix used to block AWS SigV4 signing headers from being overridden.
 _PASS_THROUGH_PROTECTED_HEADER_PREFIXES: Final[tuple] = ("x-amz-",)
+
+# `accept-encoding` is dropped so httpx negotiates a coding it has a decoder for: one it
+# cannot decode leaves the body compressed while Content-Encoding is stripped downstream.
+_NON_FORWARDED_HEADERS: Final[frozenset[str]] = frozenset(
+    {
+        "content-length",
+        "host",
+        "accept-encoding",
+    }
+)
 
 
 class BasePassthroughUtils:
@@ -65,18 +77,14 @@ class BasePassthroughUtils:
         with the prefix stripped, regardless of forward_headers setting.
         e.g., 'x-pass-anthropic-beta: value' becomes 'anthropic-beta: value'
         """
-        if forward_headers is True:
-            # Header We Should NOT forward
-            request_headers.pop("content-length", None)
-            request_headers.pop("host", None)
-
-            custom_header_names: Final = {header_name.lower() for header_name in headers}
-            for header_name in list(request_headers.keys()):
-                if header_name.lower() in custom_header_names:
-                    request_headers.pop(header_name, None)
-
-            # Combine request headers with custom headers
-            headers = {**request_headers, **headers}
+        custom_header_names: Final = {header_name.lower() for header_name in headers}
+        client_headers: Final = request_headers.items() if forward_headers is True else ()
+        merged_headers: Final = {
+            header_name: header_value
+            for header_name, header_value in chain(client_headers, headers.items())
+            if header_name.lower() not in _NON_FORWARDED_HEADERS
+            and (header_name in headers or header_name.lower() not in custom_header_names)
+        }
 
         # Process x-pass- prefixed headers (strip prefix and forward)
         # Credential and protocol-level headers are excluded from this mechanism.
@@ -92,9 +100,9 @@ class BasePassthroughUtils:
                         header_name,
                     )
                     continue
-                headers[actual_header_name] = header_value
+                merged_headers[actual_header_name] = header_value
 
-        return headers
+        return merged_headers
 
 
 class CommonUtils:
