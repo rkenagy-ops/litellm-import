@@ -881,9 +881,7 @@ class VertexGeminiConfig(VertexAIBaseConfig, BaseConfig):
         normalized_model: Final = model.lower() if model else ""
         if model:
             model_candidates: Final[tuple[str, ...]] = (
-                (model,)
-                if "/" in model
-                else (model, f"vertex_ai/{model}", f"gemini/{model}")
+                (model,) if "/" in model else (model, f"vertex_ai/{model}", f"gemini/{model}")
             )
             model_key: Final[str | None] = next(
                 (candidate for candidate in model_candidates if candidate in litellm.model_cost),
