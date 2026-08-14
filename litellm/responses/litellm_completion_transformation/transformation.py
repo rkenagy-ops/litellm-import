@@ -2274,8 +2274,10 @@ class LiteLLMCompletionResponsesConfig:
             if hasattr(prompt_details, "text_tokens") and prompt_details.text_tokens is not None:
                 input_details_dict["text_tokens"] = prompt_details.text_tokens
 
-            if hasattr(prompt_details, "audio_tokens") and prompt_details.audio_tokens is not None:
-                input_details_dict["audio_tokens"] = prompt_details.audio_tokens
+            for modality in ("audio_tokens", "image_tokens", "video_tokens"):
+                value = getattr(prompt_details, modality, None)
+                if value is not None:
+                    input_details_dict[modality] = value
 
             cache_write_tokens = getattr(prompt_details, "cache_write_tokens", None) or getattr(
                 prompt_details, "cache_creation_tokens", None
@@ -2289,16 +2291,11 @@ class LiteLLMCompletionResponsesConfig:
         # Translate completion_tokens_details to output_tokens_details
         if hasattr(usage, "completion_tokens_details") and usage.completion_tokens_details is not None:
             completion_details: Final = usage.completion_tokens_details
-            output_details_dict: Final[dict[str, int]] = {}
-            if hasattr(completion_details, "reasoning_tokens") and completion_details.reasoning_tokens is not None:
-                output_details_dict["reasoning_tokens"] = completion_details.reasoning_tokens
-
-            if hasattr(completion_details, "text_tokens") and completion_details.text_tokens is not None:
-                output_details_dict["text_tokens"] = completion_details.text_tokens
-
-            if hasattr(completion_details, "image_tokens") and completion_details.image_tokens is not None:
-                output_details_dict["image_tokens"] = completion_details.image_tokens
-
+            output_details_dict: Final[dict[str, int]] = {
+                field: value
+                for field in ("reasoning_tokens", "text_tokens", "image_tokens", "audio_tokens")
+                if (value := getattr(completion_details, field, None)) is not None
+            }
             if output_details_dict:
                 response_usage.output_tokens_details = OutputTokensDetails(**output_details_dict)
 

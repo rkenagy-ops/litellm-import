@@ -1167,6 +1167,8 @@ class OutputTokensDetails(BaseLiteLLMOpenAIResponseObject):
 
     text_tokens: int | None = None
 
+    audio_tokens: int | None = None
+
     model_config = {"extra": "allow"}
 
 
@@ -1174,6 +1176,10 @@ class InputTokensDetails(BaseLiteLLMOpenAIResponseObject):
     audio_tokens: int | None = None
     cached_tokens: int = 0
     text_tokens: int | None = None
+
+    image_tokens: int | None = None
+
+    video_tokens: int | None = None
 
     model_config = {"extra": "allow"}
 
