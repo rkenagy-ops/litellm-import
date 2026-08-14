@@ -13,6 +13,7 @@ import io
 from unittest.mock import AsyncMock, MagicMock
 
 import pytest
+from fastapi import HTTPException
 
 from litellm.proxy import proxy_server
 
@@ -80,6 +81,47 @@ def patched_speech_error(monkeypatch):
 
 
 @pytest.fixture
+def patched_speech_provider_error(monkeypatch):
+    monkeypatch.setattr(proxy_server, "llm_router", MagicMock())
+    monkeypatch.setattr(
+        proxy_server,
+        "proxy_logging_obj",
+        MagicMock(
+            pre_call_hook=AsyncMock(side_effect=lambda **kw: kw["data"]),
+            post_call_failure_hook=AsyncMock(),
+            post_call_response_headers_hook=AsyncMock(return_value={}),
+            update_request_status=AsyncMock(),
+        ),
+    )
+
+    async def _add_data(data, **kwargs):
+        return data
+
+    monkeypatch.setattr(proxy_server, "add_litellm_data_to_request", _add_data)
+
+    class _ProviderBadRequestError(Exception):
+        status_code = 400
+        message = "Unsupported audio encoding."
+        type = "invalid_request_error"
+        param = None
+
+    async def _raise(*args, **kwargs):
+        raise _ProviderBadRequestError("Unsupported audio encoding.")
+
+    monkeypatch.setattr(proxy_server, "route_request", _raise)
+    yield
+
+
+@pytest.fixture
+def patched_speech_http_error(monkeypatch, patched_speech):
+    async def _raise(*args, **kwargs):
+        raise HTTPException(status_code=422, detail="Provider rejected the speech request.")
+
+    monkeypatch.setattr(proxy_server, "route_request", _raise)
+    yield
+
+
+@pytest.fixture
 def patched_transcription(monkeypatch):
     router = MagicMock()
     router.model_names = ["whisper-1"]
@@ -99,9 +141,7 @@ def patched_transcription(monkeypatch):
         return data
 
     monkeypatch.setattr(proxy_server, "add_litellm_data_to_request", _add_data)
-    monkeypatch.setattr(
-        proxy_server, "check_file_size_under_limit", lambda **kwargs: True
-    )
+    monkeypatch.setattr(proxy_server, "check_file_size_under_limit", lambda **kwargs: True)
 
     async def _form_data(request):
         from starlette.datastructures import FormData, UploadFile
@@ -153,6 +193,35 @@ def test_audio_speech_happy_path(client, auth_as, patched_speech, path):
 
 
 @pytest.mark.parametrize("path", ["/v1/audio/speech", "/audio/speech"])
+@pytest.mark.parametrize(
+    "response_format,expected_media_type",
+    [
+        ("pcm16", "audio/wav"),
+        ("alaw", "audio/x-alaw-basic"),
+        ("mulaw", "audio/basic"),
+    ],
+)
+def test_audio_speech_uses_requested_media_type(
+    client,
+    auth_as,
+    patched_speech,
+    path,
+    response_format,
+    expected_media_type,
+):
+    payload = {
+        "model": "gemini-3.1-flash-tts-preview",
+        "input": "Hi",
+        "voice": "Umbriel",
+        "response_format": response_format,
+    }
+    with auth_as():
+        response = client.post(path, json=payload)
+    assert response.status_code == 200
+    assert response.headers.get("content-type", "") == expected_media_type
+
+
+@pytest.mark.parametrize("path", ["/v1/audio/speech", "/audio/speech"])
 def test_audio_speech_error(client, auth_as, patched_speech_error, path):
     """Pins ``POST /v1/audio/speech`` and ``POST /audio/speech`` (error)."""
     payload = {"model": "tts-1", "input": "Hi", "voice": "alloy"}
@@ -160,6 +229,29 @@ def test_audio_speech_error(client, auth_as, patched_speech_error, path):
         response = client.post(path, json=payload)
     assert response.status_code == 500
     assert len(response.content) > 0
+
+
+@pytest.mark.parametrize("path", ["/v1/audio/speech", "/audio/speech"])
+def test_audio_speech_provider_error_preserves_status_and_message(
+    client,
+    auth_as,
+    patched_speech_provider_error,
+    path,
+):
+    payload = {"model": "tts-1", "input": "Hi", "voice": "alloy"}
+    with auth_as():
+        response = client.post(path, json=payload)
+    assert response.status_code == 400
+    assert response.json()["error"]["message"] == "Unsupported audio encoding."
+
+
+@pytest.mark.parametrize("path", ["/v1/audio/speech", "/audio/speech"])
+def test_audio_speech_http_error_preserves_detail(client, auth_as, patched_speech_http_error, path):
+    payload = {"model": "tts-1", "input": "Hi", "voice": "alloy"}
+    with auth_as():
+        response = client.post(path, json=payload)
+    assert response.status_code == 422
+    assert response.json()["error"]["message"] == "Provider rejected the speech request."
 
 
 @pytest.mark.parametrize("path", ["/v1/audio/transcriptions", "/audio/transcriptions"])
