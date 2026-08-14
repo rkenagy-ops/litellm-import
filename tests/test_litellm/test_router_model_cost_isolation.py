@@ -20,6 +20,7 @@ sys.path.insert(
 
 import litellm
 from litellm import Router
+from litellm.router import _copy_custom_pricing_fields
 from litellm.types.router import Deployment, LiteLLM_Params, ModelInfo
 from litellm.utils import (
     _invalidate_model_cost_lowercase_map,
@@ -49,6 +50,27 @@ def _restore_model_cost_entries(original_entries):
         else:
             litellm.model_cost[key] = value
     _invalidate_model_cost_lowercase_map()
+
+
+def test_copy_custom_pricing_fields_preserves_declared_and_arbitrary_threshold_fields():
+    """Copy supported pricing fields without copying unrelated LiteLLM params."""
+    model_info = {}
+    litellm_params = LiteLLM_Params(
+        model="openai/gpt-4o-mini",
+        api_key="fake-key",
+        input_cost_per_token=1e-6,
+        input_cost_per_token_above_32k_tokens=9e-6,
+    )
+
+    _copy_custom_pricing_fields(
+        model_info=model_info,
+        litellm_params=litellm_params,
+    )
+
+    assert model_info == {
+        "input_cost_per_token": 1e-6,
+        "input_cost_per_token_above_32k_tokens": 9e-6,
+    }
 
 
 def test_should_not_pollute_shared_key_with_zero_cost_pricing():
@@ -1472,6 +1494,221 @@ def test_replay_live_router_model_cost_rebuilds_every_live_router():
         litellm.model_cost = saved_model_cost
         _invalidate_model_cost_lowercase_map()
 
+def test_router_registers_arbitrary_above_threshold_pricing_from_litellm_params():
+    """Regression for #34378.
+
+    Arbitrary *_above_<N>_tokens pricing fields accepted in litellm_params
+    must be registered under the deployment model ID.
+    """
+    backend_model = "openai/gpt-4o-mini"
+    model_id = "router-custom-above-32k-pricing-34378"
+    shared_keys = ("gpt-4o-mini", backend_model)
+
+    original_entries = {
+        key: copy.deepcopy(litellm.model_cost.get(key))
+        for key in (*shared_keys, model_id)
+    }
+
+    try:
+        Router(
+            model_list=[
+                {
+                    "model_name": "custom-above-32k-model",
+                    "litellm_params": {
+                        "model": backend_model,
+                        "api_key": "fake-key",
+                        "input_cost_per_token": 1e-6,
+                        "output_cost_per_token": 2e-6,
+                        "input_cost_per_token_above_32k_tokens": 9e-6,
+                        "output_cost_per_token_above_32k_tokens": 18e-6,
+                        "cache_read_input_token_cost_above_32k_tokens": 4e-6,
+                    },
+                    "model_info": {
+                        "id": model_id,
+                    },
+                }
+            ]
+        )
+
+        registered = litellm.model_cost.get(model_id)
+        assert registered is not None
+
+        assert registered["input_cost_per_token"] == 1e-6
+        assert registered["output_cost_per_token"] == 2e-6
+        assert registered["input_cost_per_token_above_32k_tokens"] == 9e-6
+        assert registered["output_cost_per_token_above_32k_tokens"] == 18e-6
+        assert registered["cache_read_input_token_cost_above_32k_tokens"] == 4e-6
+
+        from litellm.litellm_core_utils.llm_cost_calc.utils import (
+            generic_cost_per_token,
+        )
+        from litellm.types.utils import Usage
+
+        prompt_tokens = 40_000
+        completion_tokens = 1_000
+        usage = Usage(
+            prompt_tokens=prompt_tokens,
+            completion_tokens=completion_tokens,
+            total_tokens=prompt_tokens + completion_tokens,
+        )
+
+        prompt_cost, completion_cost = generic_cost_per_token(
+            model=model_id,
+            usage=usage,
+            custom_llm_provider="openai",
+        )
+
+        assert prompt_cost == pytest.approx(9e-6 * prompt_tokens)
+        assert completion_cost == pytest.approx(18e-6 * completion_tokens)
+    finally:
+        _restore_model_cost_entries(original_entries)
+
+
+
+def test_add_deployment_registers_arbitrary_above_threshold_pricing():
+    """Dynamic add_deployment must preserve arbitrary pricing thresholds."""
+    backend_model = "openai/gpt-4o-mini"
+    model_id = "add-deployment-custom-above-32k-pricing-34378"
+    shared_keys = ("gpt-4o-mini", backend_model)
+
+    original_entries = {
+        key: copy.deepcopy(litellm.model_cost.get(key))
+        for key in (*shared_keys, model_id)
+    }
+
+    try:
+        router = Router(model_list=[])
+        router.add_deployment(
+            deployment=Deployment(
+                model_name="dynamic-custom-above-32k-model",
+                litellm_params=LiteLLM_Params(
+                    model=backend_model,
+                    api_key="fake-key",
+                    input_cost_per_token=1e-6,
+                    output_cost_per_token=2e-6,
+                    input_cost_per_token_above_32k_tokens=9e-6,
+                    output_cost_per_token_above_32k_tokens=18e-6,
+                    cache_read_input_token_cost_above_32k_tokens=4e-6,
+                ),
+                model_info=ModelInfo(id=model_id),
+            )
+        )
+
+        registered = litellm.model_cost.get(model_id)
+        assert registered is not None
+        assert registered["input_cost_per_token_above_32k_tokens"] == 9e-6
+        assert registered["output_cost_per_token_above_32k_tokens"] == 18e-6
+        assert registered["cache_read_input_token_cost_above_32k_tokens"] == 4e-6
+
+        for shared_key in shared_keys:
+            shared_entry = litellm.model_cost.get(shared_key) or {}
+            assert "input_cost_per_token_above_32k_tokens" not in shared_entry
+            assert "output_cost_per_token_above_32k_tokens" not in shared_entry
+            assert "cache_read_input_token_cost_above_32k_tokens" not in shared_entry
+    finally:
+        _restore_model_cost_entries(original_entries)
+
+
+def test_upsert_deployment_removes_withdrawn_arbitrary_above_threshold_pricing():
+    """Updating a deployment must not retain arbitrary pricing tiers that were removed."""
+    backend_model = "openai/gpt-4o-mini"
+    model_id = "upsert-withdrawn-above-32k-pricing-34378"
+    shared_keys = ("gpt-4o-mini", backend_model)
+
+    original_entries = {
+        key: copy.deepcopy(litellm.model_cost.get(key))
+        for key in (*shared_keys, model_id)
+    }
+
+    try:
+        router = Router(model_list=[])
+
+        router.add_deployment(
+            deployment=Deployment(
+                model_name="upsert-custom-above-32k-model",
+                litellm_params=LiteLLM_Params(
+                    model=backend_model,
+                    api_key="fake-key",
+                    input_cost_per_token=1e-6,
+                    output_cost_per_token=2e-6,
+                    input_cost_per_token_above_32k_tokens=9e-6,
+                ),
+                model_info=ModelInfo(id=model_id),
+            )
+        )
+
+        assert litellm.model_cost[model_id]["input_cost_per_token_above_32k_tokens"] == 9e-6
+
+        router.upsert_deployment(
+            deployment=Deployment(
+                model_name="upsert-custom-above-32k-model",
+                litellm_params=LiteLLM_Params(
+                    model=backend_model,
+                    api_key="fake-key",
+                    input_cost_per_token=1e-6,
+                    output_cost_per_token=2e-6,
+                ),
+                model_info=ModelInfo(id=model_id),
+            )
+        )
+
+        registered = litellm.model_cost[model_id]
+        assert registered["input_cost_per_token"] == 1e-6
+        assert "input_cost_per_token_above_32k_tokens" not in registered
+    finally:
+        _restore_model_cost_entries(original_entries)
+
+
+def test_price_data_reload_preserves_arbitrary_above_threshold_pricing(monkeypatch):
+    """Arbitrary pricing thresholds must survive Router cost-map replay."""
+    from litellm import utils as litellm_utils
+
+    monkeypatch.setattr(
+        litellm_utils,
+        "_runtime_registered_model_cost",
+        dict(litellm_utils._runtime_registered_model_cost),
+    )
+
+    model_id = "reload-custom-above-32k-pricing-34378"
+    saved_model_cost = copy.deepcopy(litellm.model_cost)
+
+    try:
+        router = Router(
+            model_list=[
+                {
+                    "model_name": "reload-custom-above-32k-model",
+                    "litellm_params": {
+                        "model": "openai/gpt-4o-mini",
+                        "api_key": "fake-key",
+                        "input_cost_per_token": 1e-6,
+                        "output_cost_per_token": 2e-6,
+                        "input_cost_per_token_above_32k_tokens": 9e-6,
+                        "output_cost_per_token_above_32k_tokens": 18e-6,
+                        "cache_read_input_token_cost_above_32k_tokens": 4e-6,
+                    },
+                    "model_info": {"id": model_id},
+                }
+            ]
+        )
+
+        before = litellm.model_cost[model_id]
+        assert before["input_cost_per_token_above_32k_tokens"] == 9e-6
+        assert before["output_cost_per_token_above_32k_tokens"] == 18e-6
+        assert before["cache_read_input_token_cost_above_32k_tokens"] == 4e-6
+
+        _simulate_price_data_reload(
+            {"gpt-4o": {"litellm_provider": "openai", "mode": "chat"}},
+        )
+
+        rebuilt = litellm.model_cost[model_id]
+        assert rebuilt["input_cost_per_token_above_32k_tokens"] == 9e-6
+        assert rebuilt["output_cost_per_token_above_32k_tokens"] == 18e-6
+        assert rebuilt["cache_read_input_token_cost_above_32k_tokens"] == 4e-6
+        assert router.model_list
+    finally:
+        litellm.model_cost = saved_model_cost
+        _invalidate_model_cost_lowercase_map()
+
 
 def test_strategy_router_alias_pricing_never_enters_model_cost(monkeypatch):
     """
@@ -1498,6 +1735,7 @@ def test_strategy_router_alias_pricing_never_enters_model_cost(monkeypatch):
                     "complexity_router_default_model": "paid-model",
                     "input_cost_per_token": 0.0,
                     "output_cost_per_token": 0.0,
+                    "input_cost_per_token_above_32k_tokens": 9e-6,
                     "complexity_router_config": {"tiers": {"simple": "paid-model"}},
                 },
                 "model_info": {"id": "strategy-alias-id", "max_input_tokens": 128000},
@@ -1516,6 +1754,7 @@ def test_strategy_router_alias_pricing_never_enters_model_cost(monkeypatch):
         assert entry["max_input_tokens"] == 128000
         assert "input_cost_per_token" not in entry
         assert "output_cost_per_token" not in entry
+        assert "input_cost_per_token_above_32k_tokens" not in entry
 
     _assert_alias_unpriced()
 
