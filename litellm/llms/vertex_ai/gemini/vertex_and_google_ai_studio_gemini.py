@@ -884,6 +884,9 @@ class VertexGeminiConfig(VertexAIBaseConfig, BaseConfig):
             minimum_thinking_level: Final = model_info.get("minimum_thinking_level")
             if minimum_thinking_level in ("minimal", "low"):
                 return minimum_thinking_level
+        # Compatibility fallback for stale or custom model maps that predate this field.
+        if "gemini-3.7-flash" in normalized_model:
+            return "low"
         if "gemini-3" in normalized_model and "flash" in normalized_model:
             return "minimal"
         return "low"

@@ -2577,6 +2577,20 @@ def test_minimum_thinking_level_falls_back_for_unmapped_model():
         VertexGeminiConfig,
     )
 
+
+def test_gemini_37_flash_uses_low_when_model_metadata_is_stale(
+    monkeypatch: pytest.MonkeyPatch,
+):
+    from litellm.llms.vertex_ai.gemini.vertex_and_google_ai_studio_gemini import (
+        VertexGeminiConfig,
+    )
+
+    model = "gemini-3.7-flash"
+    monkeypatch.setattr(litellm, "model_cost", {model: {}})
+    monkeypatch.setattr(litellm, "get_model_info", lambda _: {})
+
+    assert VertexGeminiConfig._get_minimum_thinking_level(model) == "low"
+
     assert (
         VertexGeminiConfig._get_minimum_thinking_level("custom/gemini-3.6-flash")
         == "minimal"
