@@ -1115,3 +1115,74 @@ async def test_route_request_routing_group_name_passes_model_gate():
 
     assert response == "group_response"
     spy.assert_called_once_with(**data)
+
+
+@pytest.mark.asyncio
+async def test_route_request_uses_healthy_fallback_when_primary_model_is_blocked():
+    from unittest.mock import patch
+
+    import litellm
+
+    router = litellm.Router(
+        model_list=[
+            {
+                "model_name": "primary-model",
+                "litellm_params": {"model": "openai/gpt-4o", "api_key": "sk-test"},
+                "model_info": {"blocked": True},
+            },
+            {
+                "model_name": "fallback-model",
+                "litellm_params": {
+                    "model": "openai/gpt-4o-mini",
+                    "api_key": "sk-test",
+                    "mock_response": "fallback response",
+                },
+            },
+        ],
+        model_group_alias={"public-model": "primary-model"},
+        fallbacks=[{"public-model": ["primary-model", "fallback-model"]}],
+        num_retries=0,
+    )
+
+    with patch("litellm.proxy.route_llm_request.mock_testing_params_allowed", return_value=False):
+        llm_call = await route_request(
+            data={
+                "model": "public-model",
+                "messages": [{"role": "user", "content": "Hello"}],
+            },
+            llm_router=router,
+            user_model=None,
+            route_type="acompletion",
+        )
+    response = await llm_call
+
+    assert response.choices[0].message.content == "fallback response"
+
+
+@pytest.mark.asyncio
+async def test_route_request_rejects_fully_blocked_model_without_available_fallback():
+    from unittest.mock import patch
+
+    import litellm
+
+    router = litellm.Router(
+        model_list=[
+            {
+                "model_name": "blocked-model",
+                "litellm_params": {"model": "openai/gpt-4o", "api_key": "sk-test"},
+                "model_info": {"blocked": True},
+            }
+        ]
+    )
+
+    with patch("litellm.proxy.route_llm_request.mock_testing_params_allowed", return_value=False):
+        with pytest.raises(litellm.PermissionDeniedError, match="Model is blocked"):
+            await route_request(
+                data={
+                    "model": "blocked-model",
+                    "messages": [{"role": "user", "content": "Hello"}],
+                },
+                llm_router=router,
+                user_model=None,
+                route_type="acompletion",
+            )
