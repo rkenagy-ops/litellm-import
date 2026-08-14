@@ -6,7 +6,7 @@ import time
 from collections.abc import Callable, Mapping, Sequence
 from copy import deepcopy
 from functools import partial
-from typing import TYPE_CHECKING, Any, Final, Literal, Optional, Union, cast
+from typing import TYPE_CHECKING, Any, ClassVar, Final, Literal, Optional, Union, cast
 
 import httpx
 
@@ -77,7 +77,6 @@ from litellm.types.utils import (
 from litellm.utils import (
     CustomStreamWrapper,
     ModelResponse,
-    _get_model_cost_key,  # pyright: ignore[reportPrivateUsage]  # canonical case-insensitive catalog lookup
     is_base64_encoded,
     supports_reasoning,
 )
@@ -196,6 +195,7 @@ class VertexGeminiConfig(VertexAIBaseConfig, BaseConfig):
     frequency_penalty: float | None = None
     presence_penalty: float | None = None
     seed: int | None = None
+    _model_catalog_provider: ClassVar[str] = "vertex_ai"
 
     def __init__(
         self,
@@ -844,8 +844,9 @@ class VertexGeminiConfig(VertexAIBaseConfig, BaseConfig):
         else:
             raise ValueError(f"Invalid reasoning effort: {reasoning_effort}")
 
-    @staticmethod
+    @classmethod
     def _map_reasoning_effort_to_thinking_level(
+        cls,
         reasoning_effort: str,
         model: str | None = None,
     ) -> GeminiThinkingConfig:
@@ -858,17 +859,18 @@ class VertexGeminiConfig(VertexAIBaseConfig, BaseConfig):
         Returns:
             GeminiThinkingConfig with thinkingLevel and includeThoughts
         """
-        thinking_level: Final = VertexGeminiConfig._get_thinking_level(reasoning_effort, model)
+        thinking_level: Final = cls._get_thinking_level(reasoning_effort, model)
         include_thoughts: Final = reasoning_effort not in ("disable", "none")
         return {"thinkingLevel": thinking_level, "includeThoughts": include_thoughts}
 
-    @staticmethod
+    @classmethod
     def _get_thinking_level(
+        cls,
         reasoning_effort: str,
         model: str | None,
     ) -> GeminiThinkingLevel:
-        default_thinking_level: Final = VertexGeminiConfig._get_default_thinking_level(reasoning_effort, model)
-        catalog_thinking_level: Final = VertexGeminiConfig._get_catalog_thinking_level(
+        default_thinking_level: Final = cls._get_default_thinking_level(reasoning_effort, model)
+        catalog_thinking_level: Final = cls._get_catalog_thinking_level(
             model,
             reasoning_effort,
         )
@@ -893,49 +895,50 @@ class VertexGeminiConfig(VertexAIBaseConfig, BaseConfig):
             return "high"
         raise ValueError(f"Invalid reasoning effort: {reasoning_effort}")
 
-    @staticmethod
+    @classmethod
     def _get_catalog_thinking_level(
+        cls,
         model: str | None,
         reasoning_effort: str,
     ) -> GeminiThinkingLevel | None:
         if not model:
             return None
-        bare_model: Final = (
-            model.split("/", 1)[1] if model.startswith(("vertex_ai/", "vertex_ai_beta/", "gemini/")) else model
-        )
-        fallback_candidates: Final[tuple[str, ...]] = (
-            (f"vertex_ai/{bare_model}", bare_model, f"gemini/{bare_model}")
-            if model.startswith("vertex_ai_beta/")
-            else (bare_model, f"vertex_ai/{bare_model}", f"gemini/{bare_model}")
-        )
-        model_candidates: Final[tuple[str, ...]] = (
-            model,
-            *fallback_candidates,
-        )
-        return next(
-            (
-                thinking_level
-                for candidate in model_candidates
-                if (model_key := _get_model_cost_key(candidate)) is not None
-                if (
-                    thinking_level := VertexGeminiConfig._get_catalog_thinking_level_for_model(
-                        model_key,
-                        reasoning_effort,
-                    )
-                )
-                is not None
-            ),
-            None,
+        model_parts: Final = model.partition("/")
+        model_prefix: Final = model_parts[0]
+        separator: Final = model_parts[1]
+        bare_model: Final = model_parts[2]
+        if separator and model_prefix not in (
+            "vertex_ai",
+            "vertex_ai_beta",
+            "gemini",
+        ):
+            return cls._get_catalog_thinking_level_for_model(
+                model,
+                reasoning_effort,
+                catalog_provider=None,
+            )
+        catalog_model: Final = bare_model if separator else model
+        catalog_provider: Final = model_prefix if separator else cls._model_catalog_provider
+        return cls._get_catalog_thinking_level_for_model(
+            catalog_model,
+            reasoning_effort,
+            catalog_provider,
         )
 
     @staticmethod
     def _get_catalog_thinking_level_for_model(
         model: str,
         reasoning_effort: str,
+        catalog_provider: str | None,
     ) -> GeminiThinkingLevel | None:
         try:
-            model_info: Final = litellm.get_model_info(model)
+            model_info: Final = litellm.get_model_info(
+                model,
+                custom_llm_provider=catalog_provider,
+            )
         except Exception:  # noqa: BLE001  # custom model maps can raise arbitrary lookup errors
+            return None
+        if catalog_provider is None and model_info["key"].lower() != model.lower():
             return None
         provider_specific_entry: Final = model_info.get("provider_specific_entry")
         if not isinstance(provider_specific_entry, dict):
@@ -997,8 +1000,9 @@ class VertexGeminiConfig(VertexAIBaseConfig, BaseConfig):
                     status_code=400,
                 )
 
-    @staticmethod
+    @classmethod
     def _map_thinking_param(
+        cls,
         thinking_param: AnthropicThinkingParam,
         model: str | None = None,
     ) -> GeminiThinkingConfig:
@@ -1016,7 +1020,7 @@ class VertexGeminiConfig(VertexAIBaseConfig, BaseConfig):
                     params["includeThoughts"] = True
                     # Follow provider defaults unless explicitly opted into legacy behavior.
                     if litellm.enable_gemini_default_thinking_level_low is True:
-                        params["thinkingLevel"] = VertexGeminiConfig._get_thinking_level("minimal", model)
+                        params["thinkingLevel"] = cls._get_thinking_level("minimal", model)
             else:
                 # Thinking disabled
                 params["includeThoughts"] = False
@@ -1229,7 +1233,7 @@ class VertexGeminiConfig(VertexAIBaseConfig, BaseConfig):
                         param_description="thinking_budget",
                     )
                     if VertexGeminiConfig._is_gemini_3_or_newer(model):
-                        optional_params["thinkingConfig"] = VertexGeminiConfig._map_reasoning_effort_to_thinking_level(
+                        optional_params["thinkingConfig"] = self._map_reasoning_effort_to_thinking_level(
                             effort_value, model
                         )
                     else:
@@ -1243,7 +1247,7 @@ class VertexGeminiConfig(VertexAIBaseConfig, BaseConfig):
                     param_name="thinking",
                     param_description="thinking_budget",
                 )
-                optional_params["thinkingConfig"] = VertexGeminiConfig._map_thinking_param(
+                optional_params["thinkingConfig"] = self._map_thinking_param(
                     cast(AnthropicThinkingParam, value),
                     model=model,
                 )
