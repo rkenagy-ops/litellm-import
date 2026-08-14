@@ -2519,6 +2519,28 @@ def local_gemini_model_cost_map(monkeypatch: pytest.MonkeyPatch):
     litellm.get_model_info.cache_clear()
 
 
+def _gemini_thinking_metadata(
+    reasoning_effort_mapping: dict[str, str],
+) -> dict[str, object]:
+    return {
+        "provider_specific_entry": {
+            "reasoning_effort_to_thinking_level": reasoning_effort_mapping
+        }
+    }
+
+
+def _mock_gemini_model_cost(
+    monkeypatch: pytest.MonkeyPatch,
+    model_cost: dict[str, dict[str, object]],
+) -> None:
+    monkeypatch.setattr(litellm, "model_cost", model_cost)
+    monkeypatch.setattr(
+        litellm,
+        "get_model_info",
+        lambda requested_model: model_cost[requested_model],
+    )
+
+
 @pytest.mark.parametrize(
     ("model", "reasoning_effort", "include_thoughts"),
     [
@@ -2526,6 +2548,7 @@ def local_gemini_model_cost_map(monkeypatch: pytest.MonkeyPatch):
         for model in (
             "gemini-3.7-flash",
             "vertex_ai/gemini-3.7-flash",
+            "vertex_ai_beta/gemini-3.7-flash",
             "gemini/gemini-3.7-flash",
         )
         for reasoning_effort, include_thoughts in (
@@ -2535,7 +2558,7 @@ def local_gemini_model_cost_map(monkeypatch: pytest.MonkeyPatch):
         )
     ],
 )
-def test_gemini_37_flash_uses_low_as_minimum_thinking_level(
+def test_gemini_37_flash_uses_catalog_reasoning_effort_mapping(
     model: str,
     reasoning_effort: str,
     include_thoughts: bool,
@@ -2559,28 +2582,26 @@ def test_gemini_37_flash_uses_low_as_minimum_thinking_level(
 
 
 @pytest.mark.parametrize(
-    ("model", "expected_level"),
-    [("gemini-3.6-flash", "minimal"), ("gemini-3-pro-preview", "low")],
+    ("model", "reasoning_effort", "expected_level"),
+    [
+        ("gemini-3.6-flash", "minimal", "minimal"),
+        ("gemini-3-pro-preview", "minimal", "low"),
+        ("custom/gemini-3.6-flash", "disable", "minimal"),
+    ],
 )
-def test_minimum_thinking_level_falls_back_for_models_without_metadata(
-    model: str, expected_level: str
+def test_reasoning_effort_falls_back_for_models_without_metadata(
+    model: str,
+    reasoning_effort: str,
+    expected_level: str,
 ):
     from litellm.llms.vertex_ai.gemini.vertex_and_google_ai_studio_gemini import (
         VertexGeminiConfig,
     )
 
-    assert VertexGeminiConfig._get_minimum_thinking_level(model) == expected_level
-
-
-def test_minimum_thinking_level_falls_back_for_unmapped_model():
-    from litellm.llms.vertex_ai.gemini.vertex_and_google_ai_studio_gemini import (
-        VertexGeminiConfig,
+    result = VertexGeminiConfig._map_reasoning_effort_to_thinking_level(
+        reasoning_effort, model
     )
-
-    assert (
-        VertexGeminiConfig._get_minimum_thinking_level("custom/gemini-3.6-flash")
-        == "minimal"
-    )
+    assert result["thinkingLevel"] == expected_level
 
 
 def test_gemini_37_flash_uses_low_when_model_metadata_is_stale(
@@ -2591,10 +2612,38 @@ def test_gemini_37_flash_uses_low_when_model_metadata_is_stale(
     )
 
     model = "gemini-3.7-flash"
-    monkeypatch.setattr(litellm, "model_cost", {model: {}})
-    monkeypatch.setattr(litellm, "get_model_info", lambda _: {})
 
-    assert VertexGeminiConfig._get_minimum_thinking_level(model) == "low"
+    def raise_stale_model_info(_: str):
+        raise ValueError("stale model map")
+
+    monkeypatch.setattr(litellm, "model_cost", {model: {}})
+    monkeypatch.setattr(litellm, "get_model_info", raise_stale_model_info)
+
+    result = VertexGeminiConfig._map_reasoning_effort_to_thinking_level(
+        "minimal", model
+    )
+    assert result["thinkingLevel"] == "low"
+
+
+@pytest.mark.parametrize("thinking_level", ["minimal", "low", "medium", "high"])
+def test_catalog_mapping_accepts_each_gemini_thinking_level(
+    thinking_level: str,
+    monkeypatch: pytest.MonkeyPatch,
+):
+    from litellm.llms.vertex_ai.gemini.vertex_and_google_ai_studio_gemini import (
+        VertexGeminiConfig,
+    )
+
+    model = "gemini-3.6-flash"
+    _mock_gemini_model_cost(
+        monkeypatch,
+        {model: _gemini_thinking_metadata({"minimal": thinking_level})},
+    )
+
+    result = VertexGeminiConfig._map_reasoning_effort_to_thinking_level(
+        "minimal", model
+    )
+    assert result["thinkingLevel"] == thinking_level
 
 
 @pytest.mark.parametrize("provider", ["vertex_ai", "gemini"])
@@ -2608,18 +2657,101 @@ def test_bare_model_resolves_provider_prefixed_thinking_metadata(
 
     model = "gemini-3.6-flash"
     model_key = f"{provider}/{model}"
-    monkeypatch.setattr(
-        litellm,
-        "model_cost",
-        {model_key: {"minimum_thinking_level": "low"}},
-    )
-    monkeypatch.setattr(
-        litellm,
-        "get_model_info",
-        lambda requested_model: litellm.model_cost[requested_model],
+    _mock_gemini_model_cost(
+        monkeypatch,
+        {
+            model: {},
+            model_key: _gemini_thinking_metadata({"minimal": "high"}),
+        },
     )
 
-    assert VertexGeminiConfig._get_minimum_thinking_level(model) == "low"
+    result = VertexGeminiConfig._map_reasoning_effort_to_thinking_level(
+        "minimal", model
+    )
+    assert result["thinkingLevel"] == "high"
+
+
+def test_vertex_ai_beta_prefers_vertex_thinking_metadata(
+    monkeypatch: pytest.MonkeyPatch,
+):
+    from litellm.llms.vertex_ai.gemini.vertex_and_google_ai_studio_gemini import (
+        VertexGeminiConfig,
+    )
+
+    model = "gemini-3.6-flash"
+    _mock_gemini_model_cost(
+        monkeypatch,
+        {
+            model: _gemini_thinking_metadata({"minimal": "high"}),
+            f"vertex_ai/{model}": _gemini_thinking_metadata({"minimal": "low"}),
+        },
+    )
+
+    result = VertexGeminiConfig._map_reasoning_effort_to_thinking_level(
+        "minimal", f"vertex_ai_beta/{model}"
+    )
+    assert result["thinkingLevel"] == "low"
+
+
+def test_catalog_mapping_resolves_model_keys_case_insensitively(
+    monkeypatch: pytest.MonkeyPatch,
+):
+    from litellm.llms.vertex_ai.gemini.vertex_and_google_ai_studio_gemini import (
+        VertexGeminiConfig,
+    )
+    from litellm.utils import _invalidate_model_cost_lowercase_map
+
+    model = "gemini-3.6-flash"
+    model_key = f"VERTEX_AI/{model.upper()}"
+    _mock_gemini_model_cost(
+        monkeypatch,
+        {model_key: _gemini_thinking_metadata({"minimal": "high"})},
+    )
+    _invalidate_model_cost_lowercase_map()
+
+    try:
+        result = VertexGeminiConfig._map_reasoning_effort_to_thinking_level(
+            "minimal", model
+        )
+        assert result["thinkingLevel"] == "high"
+    finally:
+        _invalidate_model_cost_lowercase_map()
+
+
+def test_anthropic_thinking_uses_catalog_mapping_for_gemini_37(
+    monkeypatch: pytest.MonkeyPatch,
+    local_gemini_model_cost_map,
+):
+    from litellm.llms.vertex_ai.gemini.vertex_and_google_ai_studio_gemini import (
+        VertexGeminiConfig,
+    )
+
+    monkeypatch.setattr(litellm, "enable_gemini_default_thinking_level_low", True)
+
+    result = VertexGeminiConfig._map_thinking_param(
+        thinking_param={"type": "enabled", "budget_tokens": 1024},
+        model="gemini-3.7-flash",
+    )
+    assert result["thinkingLevel"] == "low"
+
+
+def test_invalid_catalog_thinking_level_uses_gemini_fallback(
+    monkeypatch: pytest.MonkeyPatch,
+):
+    from litellm.llms.vertex_ai.gemini.vertex_and_google_ai_studio_gemini import (
+        VertexGeminiConfig,
+    )
+
+    model = "gemini-3.6-flash"
+    _mock_gemini_model_cost(
+        monkeypatch,
+        {model: _gemini_thinking_metadata({"minimal": "xhigh"})},
+    )
+
+    result = VertexGeminiConfig._map_reasoning_effort_to_thinking_level(
+        "minimal", model
+    )
+    assert result["thinkingLevel"] == "minimal"
 
 
 def test_reasoning_effort_dict_format_gemini_3():

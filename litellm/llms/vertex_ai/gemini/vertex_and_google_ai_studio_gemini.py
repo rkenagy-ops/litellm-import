@@ -56,6 +56,7 @@ from litellm.types.llms.vertex_ai import (
     FunctionCallingConfig,
     FunctionDeclaration,
     GeminiThinkingConfig,
+    GeminiThinkingLevel,
     GenerateContentResponseBody,
     HttpxPartType,
     LogprobsResult,
@@ -76,6 +77,7 @@ from litellm.types.utils import (
 from litellm.utils import (
     CustomStreamWrapper,
     ModelResponse,
+    _get_model_cost_key,  # pyright: ignore[reportPrivateUsage]  # canonical case-insensitive catalog lookup
     is_base64_encoded,
     supports_reasoning,
 )
@@ -856,48 +858,103 @@ class VertexGeminiConfig(VertexAIBaseConfig, BaseConfig):
         Returns:
             GeminiThinkingConfig with thinkingLevel and includeThoughts
         """
-        normalized_model: Final = model.lower() if model else ""
-        is_gemini3flash: Final = "flash" in normalized_model and "gemini-3" in normalized_model
-        is_gemini31pro: Final = model and ("gemini-3.1-pro-preview" in model.lower())
-        minimum_thinking_level: Final = VertexGeminiConfig._get_minimum_thinking_level(model)
-        if reasoning_effort == "minimal":
-            return {"thinkingLevel": minimum_thinking_level, "includeThoughts": True}
-        elif reasoning_effort == "low":
-            return {"thinkingLevel": "low", "includeThoughts": True}
-        elif reasoning_effort == "medium":
-            if is_gemini31pro or is_gemini3flash:
-                return {"thinkingLevel": "medium", "includeThoughts": True}
-            else:
-                return {"thinkingLevel": "high", "includeThoughts": True}
-        elif reasoning_effort == "high":
-            return {"thinkingLevel": "high", "includeThoughts": True}
-        elif reasoning_effort in ("disable", "none"):
-            return {"thinkingLevel": minimum_thinking_level, "includeThoughts": False}
-        else:
-            raise ValueError(f"Invalid reasoning effort: {reasoning_effort}")
+        thinking_level: Final = VertexGeminiConfig._get_thinking_level(reasoning_effort, model)
+        include_thoughts: Final = reasoning_effort not in ("disable", "none")
+        return {"thinkingLevel": thinking_level, "includeThoughts": include_thoughts}
 
     @staticmethod
-    def _get_minimum_thinking_level(model: str | None) -> Literal["minimal", "low"]:
+    def _get_thinking_level(
+        reasoning_effort: str,
+        model: str | None,
+    ) -> GeminiThinkingLevel:
+        default_thinking_level: Final = VertexGeminiConfig._get_default_thinking_level(reasoning_effort, model)
+        catalog_thinking_level: Final = VertexGeminiConfig._get_catalog_thinking_level(
+            model,
+            reasoning_effort,
+        )
+        return catalog_thinking_level or default_thinking_level
+
+    @staticmethod
+    def _get_default_thinking_level(
+        reasoning_effort: str,
+        model: str | None,
+    ) -> GeminiThinkingLevel:
         normalized_model: Final = model.lower() if model else ""
-        if model:
-            model_candidates: Final[tuple[str, ...]] = (
-                (model,) if "/" in model else (model, f"vertex_ai/{model}", f"gemini/{model}")
-            )
-            model_key: Final[str | None] = next(
-                (candidate for candidate in model_candidates if candidate in litellm.model_cost),
-                None,
-            )
-            if model_key:
-                model_info: Final = litellm.get_model_info(model_key)
-                minimum_thinking_level: Final = model_info.get("minimum_thinking_level")
-                if minimum_thinking_level in ("minimal", "low"):
-                    return minimum_thinking_level
-        # Compatibility fallback for stale or custom model maps that predate this field.
-        if "gemini-3.7-flash" in normalized_model:
+        is_gemini3flash: Final = "flash" in normalized_model and "gemini-3" in normalized_model
+        is_gemini37flash: Final = "gemini-3.7-flash" in normalized_model
+        if reasoning_effort in ("minimal", "disable", "none"):
+            return "minimal" if is_gemini3flash and not is_gemini37flash else "low"
+        if reasoning_effort == "low":
             return "low"
-        if "gemini-3" in normalized_model and "flash" in normalized_model:
-            return "minimal"
-        return "low"
+        if reasoning_effort == "medium":
+            is_gemini31pro: Final = "gemini-3.1-pro-preview" in normalized_model
+            return "medium" if is_gemini31pro or is_gemini3flash else "high"
+        if reasoning_effort == "high":
+            return "high"
+        raise ValueError(f"Invalid reasoning effort: {reasoning_effort}")
+
+    @staticmethod
+    def _get_catalog_thinking_level(
+        model: str | None,
+        reasoning_effort: str,
+    ) -> GeminiThinkingLevel | None:
+        if not model:
+            return None
+        bare_model: Final = (
+            model.split("/", 1)[1] if model.startswith(("vertex_ai/", "vertex_ai_beta/", "gemini/")) else model
+        )
+        fallback_candidates: Final[tuple[str, ...]] = (
+            (f"vertex_ai/{bare_model}", bare_model, f"gemini/{bare_model}")
+            if model.startswith("vertex_ai_beta/")
+            else (bare_model, f"vertex_ai/{bare_model}", f"gemini/{bare_model}")
+        )
+        model_candidates: Final[tuple[str, ...]] = (
+            model,
+            *fallback_candidates,
+        )
+        return next(
+            (
+                thinking_level
+                for candidate in model_candidates
+                if (model_key := _get_model_cost_key(candidate)) is not None
+                if (
+                    thinking_level := VertexGeminiConfig._get_catalog_thinking_level_for_model(
+                        model_key,
+                        reasoning_effort,
+                    )
+                )
+                is not None
+            ),
+            None,
+        )
+
+    @staticmethod
+    def _get_catalog_thinking_level_for_model(
+        model: str,
+        reasoning_effort: str,
+    ) -> GeminiThinkingLevel | None:
+        try:
+            model_info: Final = litellm.get_model_info(model)
+        except Exception:  # noqa: BLE001  # custom model maps can raise arbitrary lookup errors
+            return None
+        provider_specific_entry: Final = model_info.get("provider_specific_entry")
+        if not isinstance(provider_specific_entry, dict):
+            return None
+        reasoning_effort_mapping: Final[object] = provider_specific_entry.get("reasoning_effort_to_thinking_level")
+        if not isinstance(reasoning_effort_mapping, dict):
+            return None
+        thinking_level: Final[object] = reasoning_effort_mapping.get(reasoning_effort)
+        match thinking_level:
+            case "minimal":
+                return "minimal"
+            case "low":
+                return "low"
+            case "medium":
+                return "medium"
+            case "high":
+                return "high"
+            case _:
+                return None
 
     @staticmethod
     def _is_thinking_budget_zero(thinking_budget: int | None) -> bool:
@@ -962,7 +1019,7 @@ class VertexGeminiConfig(VertexAIBaseConfig, BaseConfig):
                     params["includeThoughts"] = True
                     # Follow provider defaults unless explicitly opted into legacy behavior.
                     if litellm.enable_gemini_default_thinking_level_low is True:
-                        params["thinkingLevel"] = VertexGeminiConfig._get_minimum_thinking_level(model)
+                        params["thinkingLevel"] = VertexGeminiConfig._get_thinking_level("minimal", model)
             else:
                 # Thinking disabled
                 params["includeThoughts"] = False

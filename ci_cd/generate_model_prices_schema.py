@@ -200,11 +200,6 @@ def string_key_schemas(modes: tuple) -> dict[str, JsonSchema]:
             "description": "Highest reasoning effort the Bedrock output_config accepts for this model.",
             "enum": ["low", "medium", "high", "max", "xhigh"],
         },
-        "minimum_thinking_level": {
-            "type": "string",
-            "description": "Lowest thinking level accepted by the provider for this model.",
-            "enum": ["minimal", "low"],
-        },
         "comment": STRING,
         "audio_transcription_config": STRING,
     }
