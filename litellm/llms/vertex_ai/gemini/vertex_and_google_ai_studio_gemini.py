@@ -944,17 +944,14 @@ class VertexGeminiConfig(VertexAIBaseConfig, BaseConfig):
         if not isinstance(reasoning_effort_mapping, dict):
             return None
         thinking_level: Final[object] = reasoning_effort_mapping.get(reasoning_effort)
-        match thinking_level:
-            case "minimal":
-                return "minimal"
-            case "low":
-                return "low"
-            case "medium":
-                return "medium"
-            case "high":
-                return "high"
-            case _:
-                return None
+        if isinstance(thinking_level, str) and thinking_level in (
+            "minimal",
+            "low",
+            "medium",
+            "high",
+        ):
+            return thinking_level
+        return None
 
     @staticmethod
     def _is_thinking_budget_zero(thinking_budget: int | None) -> bool:
