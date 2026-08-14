@@ -193,6 +193,94 @@ def test_lit002_fix_message_names_mappingproxytype(tmp_path):
     assert "MappingProxyType" in messages[0]
 
 
+_TYPEDDICT_PREFIX = (
+    "from typing import Final, NotRequired, ReadOnly, TypedDict\n"
+    "class Td(TypedDict):\n"
+    "    a: ReadOnly[int]\n"
+    "    b: NotRequired[ReadOnly[str]]\n"
+)
+
+
+def test_dict_literal_annotated_as_typeddict_is_exempt(tmp_path):
+    assert "LIT002" not in _codes(tmp_path, _TYPEDDICT_PREFIX + "x: Td = {'a': 1}\n")
+    assert "LIT002" not in _codes(tmp_path, _TYPEDDICT_PREFIX + "y: Final[Td] = {'a': 1, 'b': 's'}\n")
+
+
+def test_dict_literal_annotated_as_transitive_typeddict_subclass_is_exempt(tmp_path):
+    src = _TYPEDDICT_PREFIX + "class Sub(Td):\n    c: ReadOnly[int]\nz: Final[Sub] = {'a': 1, 'c': 2}\n"
+    assert "LIT002" not in _codes(tmp_path, src)
+
+
+def test_mutable_nested_inside_typeddict_literal_still_counts(tmp_path):
+    assert "LIT002" in _codes(tmp_path, _TYPEDDICT_PREFIX + "x: Td = {'a': 1, 'b': str([1])}\n")
+
+
+def test_writable_typeddict_literal_gets_no_exemption(tmp_path):
+    src = "from typing import Final, TypedDict\nclass Wtd(TypedDict):\n    a: int\nx: Final[Wtd] = {'a': 1}\n"
+    assert "LIT002" in _codes(tmp_path, src)
+
+
+def test_typeddict_inheriting_writable_fields_gets_no_exemption(tmp_path):
+    loose_sub = _TYPEDDICT_PREFIX + "class Loose(Td):\n    c: int\nz: Final[Loose] = {'a': 1, 'c': 2}\n"
+    assert "LIT002" in _codes(tmp_path, loose_sub)
+    writable_base = (
+        "from typing import Final, ReadOnly, TypedDict\n"
+        "class W(TypedDict):\n    a: int\n"
+        "class S(W):\n    b: ReadOnly[int]\n"
+        "x: Final[S] = {'a': 1, 'b': 2}\n"
+    )
+    assert "LIT002" in _codes(tmp_path, writable_base)
+
+
+def test_typeddict_name_rebound_elsewhere_gets_no_exemption(tmp_path):
+    assert "LIT002" in _codes(tmp_path, _TYPEDDICT_PREFIX + "class Td:\n    pass\nx: Td = {'a': 1}\n")
+    assert "LIT002" in _codes(
+        tmp_path, _TYPEDDICT_PREFIX + "def scope():\n    Td = dict\n    return Td\nx: Td = {'a': 1}\n"
+    )
+    assert "LIT002" in _codes(tmp_path, _TYPEDDICT_PREFIX + "from elsewhere import Td\nx: Td = {'a': 1}\n")
+    assert "LIT002" in _codes(
+        tmp_path, _TYPEDDICT_PREFIX + "def scope(seq):\n    for Td in seq:\n        pass\nx: Td = {'a': 1}\n"
+    )
+    assert "LIT002" in _codes(
+        tmp_path, _TYPEDDICT_PREFIX + "def scope(seq):\n    Td, other = seq\n    return other\nx: Td = {'a': 1}\n"
+    )
+    assert "LIT002" in _codes(
+        tmp_path, _TYPEDDICT_PREFIX + "def scope(v):\n    return (Td := v)\nx: Td = {'a': 1}\n"
+    )
+    assert "LIT002" in _codes(tmp_path, _TYPEDDICT_PREFIX + "def scope(Td):\n    return Td\nx: Td = {'a': 1}\n")
+
+
+def test_nested_typeddict_gets_no_exemption(tmp_path):
+    assert "LIT002" in _codes(
+        tmp_path,
+        "from typing import ReadOnly, TypedDict\n"
+        "def scope():\n"
+        "    class Td(TypedDict):\n"
+        "        a: ReadOnly[int]\n"
+        "x: Td = {'a': 1}\n",
+    )
+
+
+def test_qualified_annotation_gets_no_exemption(tmp_path):
+    assert "LIT002" in _codes(tmp_path, _TYPEDDICT_PREFIX + "import elsewhere\nx: elsewhere.Td = {'a': 1}\n")
+    assert "LIT002" in _codes(
+        tmp_path, _TYPEDDICT_PREFIX + "import elsewhere\nx: Final[elsewhere.Td] = {'a': 1}\n"
+    )
+
+
+def test_star_import_disqualifies_typeddict_exemption(tmp_path):
+    assert "LIT002" in _codes(tmp_path, _TYPEDDICT_PREFIX + "from elsewhere import *\nx: Td = {'a': 1}\n")
+
+
+def test_dict_literal_annotated_as_imported_or_unknown_type_still_counts(tmp_path):
+    assert "LIT002" in _codes(tmp_path, "from other_module import Td\nx: Td = {'a': 1}\n")
+    assert "LIT002" in _codes(tmp_path, "from typing import Final\ny: Final = {'a': 1}\n")
+
+
+def test_typeddict_call_spelling_is_not_construction(tmp_path):
+    assert "LIT002" not in _codes(tmp_path, _TYPEDDICT_PREFIX + "x: Final[Td] = Td(a=1)\n")
+
+
 def test_mutable_ok_with_reason_suppresses_both_rules(tmp_path):
     codes = _codes(tmp_path, "x: dict[str, int] = {}  # mutable-ok: in-place buffer mutated hot path\n")
     assert "LIT001" not in codes
