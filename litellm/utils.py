@@ -2718,6 +2718,9 @@ _CACHE_PRICING_FIELDS: Final = (
     "cache_creation_input_token_cost",
     "cache_creation_input_token_cost_above_1hr",
     "cache_creation_input_token_cost_above_200k_tokens",
+    "cache_creation_input_token_cost_priority",
+    "cache_creation_input_token_cost_flex",
+    "cache_creation_input_token_cost_above_272k_tokens",
     "cache_read_input_token_cost",
     "cache_read_input_token_cost_above_200k_tokens",
 )

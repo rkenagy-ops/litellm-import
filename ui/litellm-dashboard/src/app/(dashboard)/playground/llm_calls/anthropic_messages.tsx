@@ -1,8 +1,6 @@
 import Anthropic from "@anthropic-ai/sdk";
 import { MessageType } from "@/components/chat_ui/types";
 import { TokenUsage } from "@/components/chat_ui/ResponseMetrics";
-import { buildMcpToolBlocks } from "@/components/llm_calls/mcp_tool_blocks";
-import { MCPServer, MCPToolset } from "@/components/mcp_tools/types";
 import { getProxyBaseUrl } from "@/components/networking";
 import NotificationManager from "@/components/molecules/notifications_manager";
 
@@ -20,11 +18,8 @@ export async function makeAnthropicMessagesRequest(
   vector_store_ids?: string[],
   guardrails?: string[],
   policies?: string[],
-  selectedMCPServers?: string[],
+  selectedMCPTools?: string[],
   customBaseUrl?: string,
-  mcpServers?: MCPServer[],
-  mcpServerToolRestrictions?: Record<string, string[]>,
-  mcpToolsets?: MCPToolset[],
 ) {
   if (!accessToken) {
     throw new Error("Virtual Key is required");
@@ -63,13 +58,6 @@ export async function makeAnthropicMessagesRequest(
       litellm_trace_id: traceId,
     };
 
-    const tools = buildMcpToolBlocks({
-      selectedMCPServers,
-      mcpServers,
-      mcpToolsets,
-      mcpServerToolRestrictions,
-    });
-    if (tools.length > 0) requestBody.tools = tools;
     if (vector_store_ids) requestBody.vector_store_ids = vector_store_ids;
     if (guardrails) requestBody.guardrails = guardrails;
     if (policies) requestBody.policies = policies;

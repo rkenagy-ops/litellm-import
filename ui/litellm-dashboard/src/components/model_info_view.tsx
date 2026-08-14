@@ -17,21 +17,7 @@ import {
   Title,
   Button as TremorButton,
 } from "@tremor/react";
-import { Button, DatePicker, Form, Input, Modal, Select, Tooltip } from "antd";
-import { formatPtuUtcDisplay, utcIsoToPickerValue } from "../utils/ptuDatetime";
-import { applyPtuModelInfo } from "../utils/ptuModelInfo";
-import { usePtuCostAttributionEnabled } from "@/app/(dashboard)/hooks/uiSettings/usePtuCostAttributionEnabled";
-import {
-  PTU_COUNT_FIELD,
-  PTU_RATE_FIELD,
-  ptuCountRules,
-  ptuPairRule,
-  ptuRateRules,
-  ptuStartRequiredRule,
-  ptuWindowOrderRule,
-  PTU_END_FIELD,
-  PTU_START_FIELD,
-} from "../utils/ptuValidation";
+import { Button, Form, Input, Modal, Select, Tooltip } from "antd";
 import VectorStoreSelector from "./vector_store_management/VectorStoreSelector";
 import { CheckIcon, CopyIcon } from "lucide-react";
 import { useEffect, useMemo, useState } from "react";
@@ -40,14 +26,6 @@ import { isMaskedSecret, stripMaskedSecrets } from "../utils/maskedSecretUtils";
 import { formItemValidateJSON, truncateString } from "../utils/textUtils";
 import AutoRouterConnectionTest from "./add_model/auto_router_connection_test";
 import { AutoRouterTestTarget, buildAutoRouterTestTargets } from "./add_model/build_auto_router_test_targets";
-import { normalizeTierModels } from "./add_model/complexity_router_tiers";
-import {
-  hasAutoRouterEditor,
-  isAutoRouterDeployment,
-  isComplexityRouter as isComplexityRouterParams,
-} from "./add_model/auto_router_strategies";
-import { canModifyModel } from "@/utils/modelPermissions";
-import { useTeams } from "@/app/(dashboard)/hooks/teams/useTeams";
 import CacheControlSettings from "./add_model/cache_control_settings";
 import DeleteResourceModal from "./common_components/DeleteResourceModal";
 import EditAutoRouterModal from "./edit_auto_router/edit_auto_router_modal";
@@ -65,7 +43,7 @@ import {
   tagListCall,
   testConnectionRequest,
 } from "./networking";
-import { Logo } from "@/components/molecules/logo/Logo";
+import { getProviderLogoAndName } from "./provider_info_helpers";
 import UpdateModelCredentialsModal from "./update_model_credentials_modal";
 import NumericalInput from "./shared/numerical_input";
 import { Tag } from "./tag_management/types";
@@ -81,60 +59,10 @@ interface ModelInfoViewProps {
   modelAccessGroups: string[] | null;
 }
 
-interface PtuEditField {
-  name: string;
-  label: string;
-  input: "number" | "datetime";
-  placeholder?: string;
-  isCount?: boolean;
-  isRate?: boolean;
-  isStart?: boolean;
-  pairedWith?: string;
-  windowPeer?: string;
-  bound?: "start" | "end";
-}
-
-const PTU_EDIT_FIELDS: PtuEditField[] = [
-  {
-    name: PTU_COUNT_FIELD,
-    label: "PTU Count",
-    input: "number",
-    placeholder: "e.g. 15",
-    isCount: true,
-    pairedWith: PTU_RATE_FIELD,
-  },
-  {
-    name: PTU_RATE_FIELD,
-    label: "Cost per PTU / Hour (USD)",
-    input: "number",
-    placeholder: "e.g. 2.00",
-    isRate: true,
-    pairedWith: PTU_COUNT_FIELD,
-  },
-  {
-    name: PTU_START_FIELD,
-    label: "PTU Effective From (UTC)",
-    input: "datetime",
-    isStart: true,
-    windowPeer: PTU_END_FIELD,
-    bound: "start",
-  },
-  {
-    name: PTU_END_FIELD,
-    label: "PTU Effective To (UTC)",
-    input: "datetime",
-    windowPeer: PTU_START_FIELD,
-    bound: "end",
-  },
-];
-
-const ptuFieldDependencies = ({ isStart, pairedWith, windowPeer }: PtuEditField): string[] | undefined => {
-  const deps = [
-    ...(isStart ? [PTU_COUNT_FIELD] : []),
-    ...(pairedWith ? [pairedWith] : []),
-    ...(windowPeer ? [windowPeer] : []),
-  ];
-  return deps.length ? deps : undefined;
+const normalizeTierModels = (value: unknown): string[] => {
+  if (Array.isArray(value)) return value;
+  if (typeof value === "string" && value) return [value];
+  return [];
 };
 
 interface ComplexityRouterTierConfig {
@@ -225,8 +153,6 @@ export default function ModelInfoView({
   const { data: rawModelDataResponse, isLoading: isLoadingModel } = useModelsInfo(1, 50, undefined, modelId);
   const { data: modelCostMapData } = useModelCostMap();
   const { data: modelHubData } = useModelHub();
-  const { data: teams } = useTeams();
-  const ptuCostAttributionEnabled = usePtuCostAttributionEnabled();
 
   // Transform the model data
   const getProviderFromModel = (model: string) => {
@@ -249,18 +175,16 @@ export default function ModelInfoView({
   // Keep modelData variable name for backwards compatibility
   const modelData = transformedModelData;
 
-  const canEditModel = canModifyModel({ userRole, userID }, teams ?? null, {
-    teamId: modelData?.model_info?.team_id,
-    isDbModel: modelData?.model_info?.db_model === true,
-  });
+  const canEditModel =
+    (userRole === "Admin" || modelData?.model_info?.created_by === userID) && modelData?.model_info?.db_model;
   const isAdmin = userRole === "Admin";
-  // Editor-aware on purpose: an adaptive or quality router must not offer Edit Auto Router.
-  const isAutoRouterModel = hasAutoRouterEditor(modelData?.litellm_params);
-  // Broader than the editor check: adaptive and quality routers equally have no upstream
-  // credential, so the credential actions are meaningless for every auto-router strategy.
-  const isAnyAutoRouter = isAutoRouterDeployment(modelData?.litellm_params);
-  const deleteLabel = isAnyAutoRouter ? "Delete Auto-Router" : "Delete Model";
-  const isComplexityRouterModel = isComplexityRouterParams(modelData?.litellm_params);
+  const isAutoRouter =
+    modelData?.litellm_params?.auto_router_config != null ||
+    modelData?.litellm_params?.complexity_router_config != null ||
+    modelData?.litellm_params?.model?.startsWith("auto_router/complexity_router");
+  const isComplexityRouter =
+    modelData?.litellm_params?.complexity_router_config != null ||
+    modelData?.litellm_params?.model?.startsWith("auto_router/complexity_router");
 
   const usingExistingCredential =
     modelData?.litellm_params?.litellm_credential_name != null &&
@@ -498,7 +422,6 @@ export default function ModelInfoView({
             health_check_model: values.health_check_model,
           };
         }
-        updatedModelInfo = applyPtuModelInfo(updatedModelInfo, values, ptuCostAttributionEnabled);
       } catch (e) {
         NotificationsManager.fromBackend("Invalid JSON in Model Info");
         return;
@@ -569,7 +492,7 @@ export default function ModelInfoView({
 
   const handleTestConnection = async () => {
     if (!accessToken) return;
-    if (isComplexityRouterModel) {
+    if (isComplexityRouter) {
       const targets = buildComplexityRouterTestTargets(localModelData ?? modelData);
       if (targets.length === 0) {
         NotificationsManager.warning("No complexity tiers are configured yet, so there is nothing to test.");
@@ -681,7 +604,7 @@ export default function ModelInfoView({
           </div>
         </div>
         <div className="flex gap-2">
-          {(!isAnyAutoRouter || isComplexityRouterModel) && (
+          {(!isAutoRouter || isComplexityRouter) && (
             <Button
               icon={<RefreshIcon className="h-4 w-4" />}
               onClick={handleTestConnection}
@@ -692,29 +615,25 @@ export default function ModelInfoView({
             </Button>
           )}
 
-          {!isAnyAutoRouter && (
-            <>
-              <Button
-                icon={<KeyIcon className="h-4 w-4" />}
-                onClick={() => setIsUpdateCredentialsModalOpen(true)}
-                className="flex items-center"
-                disabled={!canEditModel}
-                data-testid="update-api-key-button"
-              >
-                Update API Key
-              </Button>
+          <Button
+            icon={<KeyIcon className="h-4 w-4" />}
+            onClick={() => setIsUpdateCredentialsModalOpen(true)}
+            className="flex items-center"
+            disabled={!canEditModel}
+            data-testid="update-api-key-button"
+          >
+            Update API Key
+          </Button>
 
-              <Button
-                icon={<KeyIcon className="h-4 w-4" />}
-                onClick={() => setIsCredentialModalOpen(true)}
-                className="flex items-center"
-                disabled={!isAdmin}
-                data-testid="reuse-credentials-button"
-              >
-                Re-use Credentials
-              </Button>
-            </>
-          )}
+          <Button
+            icon={<KeyIcon className="h-4 w-4" />}
+            onClick={() => setIsCredentialModalOpen(true)}
+            className="flex items-center"
+            disabled={!isAdmin}
+            data-testid="reuse-credentials-button"
+          >
+            Re-use Credentials
+          </Button>
           <Button
             danger
             icon={<TrashIcon className="h-4 w-4" />}
@@ -723,7 +642,7 @@ export default function ModelInfoView({
             disabled={!canEditModel}
             data-testid="delete-model-button"
           >
-            {deleteLabel}
+            Delete Model
           </Button>
         </div>
       </div>
@@ -741,7 +660,30 @@ export default function ModelInfoView({
               <Card>
                 <Text>Provider</Text>
                 <div className="mt-2 flex items-center space-x-2">
-                  {modelData.provider && <Logo provider={modelData.provider} className="w-4 h-4" />}
+                  {modelData.provider && (
+                    <img
+                      src={getProviderLogoAndName(modelData.provider).logo}
+                      alt={`${modelData.provider} logo`}
+                      className="w-4 h-4"
+                      onError={(e) => {
+                        const target = e.currentTarget as HTMLImageElement;
+                        const parent = target.parentElement;
+                        if (!parent || !parent.contains(target)) {
+                          return;
+                        }
+
+                        try {
+                          const fallbackDiv = document.createElement("div");
+                          fallbackDiv.className =
+                            "w-4 h-4 rounded-full bg-gray-200 flex items-center justify-center text-xs";
+                          fallbackDiv.textContent = modelData.provider?.charAt(0) || "-";
+                          parent.replaceChild(fallbackDiv, target);
+                        } catch (error) {
+                          console.error("Failed to replace provider logo fallback:", error);
+                        }
+                      }}
+                    />
+                  )}
                   <Title>{modelData.provider || "Not Set"}</Title>
                 </div>
               </Card>
@@ -802,7 +744,7 @@ export default function ModelInfoView({
               <div className="flex justify-between items-center mb-4">
                 <Title>Model Settings</Title>
                 <div className="flex gap-2">
-                  {isAutoRouterModel && canEditModel && !isEditing && (
+                  {isAutoRouter && canEditModel && !isEditing && (
                     <TremorButton onClick={() => setIsAutoRouterModalOpen(true)} className="flex items-center">
                       Edit Auto Router
                     </TremorButton>
@@ -841,10 +783,6 @@ export default function ModelInfoView({
                     output_cost: localModelData.litellm_params?.output_cost_per_token
                       ? localModelData.litellm_params.output_cost_per_token * 1_000_000
                       : localModelData.model_info?.output_cost_per_token * 1_000_000 || null,
-                    ptu_count: localModelData.model_info?.ptu_count ?? null,
-                    cost_per_ptu_per_hour: localModelData.model_info?.cost_per_ptu_per_hour ?? null,
-                    ptu_effective_from: utcIsoToPickerValue(localModelData.model_info?.ptu_effective_from),
-                    ptu_effective_to: utcIsoToPickerValue(localModelData.model_info?.ptu_effective_to),
                     cache_read_cost:
                       localModelData.litellm_params?.cache_read_input_token_cost !== undefined &&
                       localModelData.litellm_params?.cache_read_input_token_cost !== null
@@ -947,47 +885,6 @@ export default function ModelInfoView({
                           </div>
                         )}
                       </div>
-
-                      {ptuCostAttributionEnabled &&
-                        PTU_EDIT_FIELDS.map((ptuField) => {
-                          const { name, label, input, placeholder, isCount, isRate, isStart, pairedWith } = ptuField;
-                          const { windowPeer, bound } = ptuField;
-                          return (
-                            <div key={name}>
-                              <Text className="font-medium">{label}</Text>
-                              {isEditing ? (
-                                <Form.Item
-                                  name={name}
-                                  className="mb-0"
-                                  dependencies={ptuFieldDependencies(ptuField)}
-                                  rules={[
-                                    ...(isCount ? ptuCountRules : []),
-                                    ...(isRate ? ptuRateRules : []),
-                                    ...(isStart ? [ptuStartRequiredRule(PTU_COUNT_FIELD)] : []),
-                                    ...(pairedWith ? [ptuPairRule(pairedWith)] : []),
-                                    ...(windowPeer && bound ? [ptuWindowOrderRule(windowPeer, bound)] : []),
-                                  ]}
-                                >
-                                  {input === "number" ? (
-                                    <NumericalInput
-                                      placeholder={placeholder}
-                                      step={isCount ? 1 : undefined}
-                                      min={isCount ? 1 : 0}
-                                    />
-                                  ) : (
-                                    <DatePicker showTime style={{ width: "100%" }} />
-                                  )}
-                                </Form.Item>
-                              ) : (
-                                <div className="mt-1 p-2 bg-gray-50 rounded-sm">
-                                  {(input === "datetime"
-                                    ? formatPtuUtcDisplay(localModelData?.model_info?.[name])
-                                    : localModelData?.model_info?.[name]) ?? "Not Set"}
-                                </div>
-                              )}
-                            </div>
-                          );
-                        })}
 
                       <div>
                         <Text className="font-medium">Cache Read Cost (per 1M tokens)</Text>
@@ -1540,9 +1437,9 @@ export default function ModelInfoView({
 
       <DeleteResourceModal
         isOpen={isDeleteModalOpen}
-        title={deleteLabel}
+        title="Delete Model"
         alertMessage="This action cannot be undone."
-        message={`Are you sure you want to delete this ${isAnyAutoRouter ? "auto-router" : "model"}?`}
+        message="Are you sure you want to delete this model?"
         resourceInformationTitle="Model Information"
         resourceInformation={[
           {
