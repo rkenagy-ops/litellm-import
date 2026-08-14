@@ -1,7 +1,19 @@
 import time
 import types
-from collections.abc import AsyncIterator, Callable, Coroutine, Iterable, Iterator, Mapping
-from typing import TYPE_CHECKING, Any, Final, Literal, Optional, cast
+from typing import (
+    TYPE_CHECKING,
+    Any,
+    AsyncIterator,
+    Callable,
+    Coroutine,
+    Iterable,
+    Iterator,
+    List,
+    Literal,
+    Optional,
+    Union,
+    cast,
+)
 from urllib.parse import urlparse
 
 import httpx
@@ -49,8 +61,8 @@ from .common_utils import (
     drop_params_from_unprocessable_entity_error,
 )
 
-openaiOSeriesConfig: Final = OpenAIOSeriesConfig()
-openAIGPT5Config: Final = OpenAIGPT5Config()
+openaiOSeriesConfig = OpenAIOSeriesConfig()
+openAIGPT5Config = OpenAIGPT5Config()
 
 
 class MistralEmbeddingConfig:
@@ -61,17 +73,16 @@ class MistralEmbeddingConfig:
     def __init__(
         self,
     ) -> None:
-        locals_: Final[Mapping[str, object]] = locals().copy()
+        locals_ = locals().copy()
         for key, value in locals_.items():
             if key != "self" and value is not None:
                 setattr(self.__class__, key, value)
 
     @classmethod
     def get_config(cls):
-        config_attrs: Final[Mapping[str, object]] = cls.__dict__
         return {
             k: v
-            for k, v in config_attrs.items()
+            for k, v in cls.__dict__.items()
             if not k.startswith("__")
             and not isinstance(
                 v,
@@ -126,35 +137,35 @@ class OpenAIConfig(BaseConfig):
     - `top_p` (number or null): An alternative to sampling with temperature, used for nucleus sampling.
     """
 
-    frequency_penalty: int | None = None
-    function_call: str | dict | None = None
-    functions: list | None = None
-    logit_bias: dict | None = None
-    max_completion_tokens: int | None = None
-    max_tokens: int | None = None
-    n: int | None = None
-    presence_penalty: int | None = None
-    stop: str | list | None = None
-    temperature: int | None = None
-    top_p: int | None = None
-    response_format: dict | None = None
+    frequency_penalty: Optional[int] = None
+    function_call: Optional[Union[str, dict]] = None
+    functions: Optional[list] = None
+    logit_bias: Optional[dict] = None
+    max_completion_tokens: Optional[int] = None
+    max_tokens: Optional[int] = None
+    n: Optional[int] = None
+    presence_penalty: Optional[int] = None
+    stop: Optional[Union[str, list]] = None
+    temperature: Optional[int] = None
+    top_p: Optional[int] = None
+    response_format: Optional[dict] = None
 
     def __init__(
         self,
-        frequency_penalty: int | None = None,
-        function_call: str | dict | None = None,
-        functions: list | None = None,
-        logit_bias: dict | None = None,
-        max_completion_tokens: int | None = None,
-        max_tokens: int | None = None,
-        n: int | None = None,
-        presence_penalty: int | None = None,
-        stop: str | list | None = None,
-        temperature: int | None = None,
-        top_p: int | None = None,
-        response_format: dict | None = None,
+        frequency_penalty: Optional[int] = None,
+        function_call: Optional[Union[str, dict]] = None,
+        functions: Optional[list] = None,
+        logit_bias: Optional[dict] = None,
+        max_completion_tokens: Optional[int] = None,
+        max_tokens: Optional[int] = None,
+        n: Optional[int] = None,
+        presence_penalty: Optional[int] = None,
+        stop: Optional[Union[str, list]] = None,
+        temperature: Optional[int] = None,
+        top_p: Optional[int] = None,
+        response_format: Optional[dict] = None,
     ) -> None:
-        locals_: Final[Mapping[str, object]] = locals().copy()
+        locals_ = locals().copy()
         for key, value in locals_.items():
             if key != "self" and value is not None:
                 setattr(self.__class__, key, value)
@@ -188,13 +199,13 @@ class OpenAIConfig(BaseConfig):
             return litellm.openAIGPTConfig.get_supported_openai_params(model=model)
 
     def _map_openai_params(self, non_default_params: dict, optional_params: dict, model: str) -> dict:
-        supported_openai_params: Final = self.get_supported_openai_params(model)
+        supported_openai_params = self.get_supported_openai_params(model)
         for param, value in non_default_params.items():
             if param in supported_openai_params:
                 optional_params[param] = value
         return optional_params
 
-    def _transform_messages(self, messages: list[AllMessageValues], model: str) -> list[AllMessageValues]:
+    def _transform_messages(self, messages: List[AllMessageValues], model: str) -> List[AllMessageValues]:
         return messages
 
     def map_openai_params(
@@ -234,7 +245,9 @@ class OpenAIConfig(BaseConfig):
             drop_params=drop_params,
         )
 
-    def get_error_class(self, error_message: str, status_code: int, headers: dict | httpx.Headers) -> BaseLLMException:
+    def get_error_class(
+        self, error_message: str, status_code: int, headers: Union[dict, httpx.Headers]
+    ) -> BaseLLMException:
         return OpenAIError(
             status_code=status_code,
             message=error_message,
@@ -244,7 +257,7 @@ class OpenAIConfig(BaseConfig):
     def transform_request(
         self,
         model: str,
-        messages: list[AllMessageValues],
+        messages: List[AllMessageValues],
         optional_params: dict,
         litellm_params: dict,
         headers: dict,
@@ -259,16 +272,16 @@ class OpenAIConfig(BaseConfig):
         model_response: ModelResponse,
         logging_obj: LiteLLMLoggingObj,
         request_data: dict,
-        messages: list[AllMessageValues],
+        messages: List[AllMessageValues],
         optional_params: dict,
         litellm_params: dict,
-        encoding: object,
-        api_key: str | None = None,
-        json_mode: bool | None = None,
+        encoding: Any,
+        api_key: Optional[str] = None,
+        json_mode: Optional[bool] = None,
     ) -> ModelResponse:
         logging_obj.post_call(original_response=raw_response.text)
         logging_obj.model_call_details["response_headers"] = raw_response.headers
-        final_response_obj: Final = cast(
+        final_response_obj = cast(
             ModelResponse,
             convert_to_model_response_object(
                 response_object=raw_response.json(),
@@ -284,11 +297,11 @@ class OpenAIConfig(BaseConfig):
         self,
         headers: dict,
         model: str,
-        messages: list[AllMessageValues],
+        messages: List[AllMessageValues],
         optional_params: dict,
         litellm_params: dict,
-        api_key: str | None = None,
-        api_base: str | None = None,
+        api_key: Optional[str] = None,
+        api_base: Optional[str] = None,
     ) -> dict:
         return {
             "Authorization": f"Bearer {api_key}",
@@ -297,10 +310,10 @@ class OpenAIConfig(BaseConfig):
 
     def get_model_response_iterator(
         self,
-        streaming_response: Iterator[str] | AsyncIterator[str] | ModelResponse,
+        streaming_response: Union[Iterator[str], AsyncIterator[str], ModelResponse],
         sync_stream: bool,
-        json_mode: bool | None = False,
-    ) -> "OpenAIChatCompletionResponseIterator":
+        json_mode: Optional[bool] = False,
+    ) -> Any:
         return OpenAIChatCompletionResponseIterator(
             streaming_response=streaming_response,
             sync_stream=sync_stream,
@@ -325,9 +338,9 @@ class OpenAIChatCompletion(BaseLLM, BaseOpenAILLM):
 
     def _set_dynamic_params_on_client(
         self,
-        client: OpenAI | AsyncOpenAI,
-        organization: str | None = None,
-        max_retries: int | None = None,
+        client: Union[OpenAI, AsyncOpenAI],
+        organization: Optional[str] = None,
+        max_retries: Optional[int] = None,
     ):
         if organization is not None:
             client.organization = organization
@@ -337,23 +350,23 @@ class OpenAIChatCompletion(BaseLLM, BaseOpenAILLM):
     def _get_openai_client(
         self,
         is_async: bool,
-        api_key: str | None = None,
-        api_base: str | None = None,
-        api_version: str | None = None,
-        timeout: float | httpx.Timeout = httpx.Timeout(None),
-        max_retries: int | None = DEFAULT_MAX_RETRIES,
-        organization: str | None = None,
-        client: OpenAI | AsyncOpenAI | None = None,
+        api_key: Optional[str] = None,
+        api_base: Optional[str] = None,
+        api_version: Optional[str] = None,
+        timeout: Union[float, httpx.Timeout] = httpx.Timeout(None),
+        max_retries: Optional[int] = DEFAULT_MAX_RETRIES,
+        organization: Optional[str] = None,
+        client: Optional[Union[OpenAI, AsyncOpenAI]] = None,
         shared_session: Optional["ClientSession"] = None,
-    ) -> OpenAI | AsyncOpenAI | None:
-        client_initialization_params: Final[dict] = locals()
+    ) -> Optional[Union[OpenAI, AsyncOpenAI]]:
+        client_initialization_params: Dict = locals()
         if client is None:
             if not isinstance(max_retries, int):
                 raise OpenAIError(
                     status_code=422,
-                    message=f"max retries must be an int. Passed in value: {max_retries}",
+                    message="max retries must be an int. Passed in value: {}".format(max_retries),
                 )
-            cached_client: Final = self.get_cached_openai_client(
+            cached_client = self.get_cached_openai_client(
                 client_initialization_params=client_initialization_params,
                 client_type="openai",
             )
@@ -361,16 +374,11 @@ class OpenAIChatCompletion(BaseLLM, BaseOpenAILLM):
             if cached_client:
                 if isinstance(cached_client, OpenAI) or isinstance(cached_client, AsyncOpenAI):
                     return cached_client
-            http_client: Final[httpx.Client | httpx.AsyncClient | None] = (
-                OpenAIChatCompletion._get_async_http_client(shared_session=shared_session)
-                if is_async
-                else OpenAIChatCompletion._get_sync_http_client()
-            )
             if is_async:
-                _new_client: OpenAI | AsyncOpenAI = AsyncOpenAI(
+                _new_client: Union[OpenAI, AsyncOpenAI] = AsyncOpenAI(
                     api_key=api_key,
                     base_url=api_base,
-                    http_client=http_client,
+                    http_client=OpenAIChatCompletion._get_async_http_client(shared_session=shared_session),
                     timeout=timeout,
                     max_retries=max_retries,
                     organization=organization,
@@ -379,7 +387,7 @@ class OpenAIChatCompletion(BaseLLM, BaseOpenAILLM):
                 _new_client = OpenAI(
                     api_key=api_key,
                     base_url=api_base,
-                    http_client=http_client,
+                    http_client=OpenAIChatCompletion._get_sync_http_client(),
                     timeout=timeout,
                     max_retries=max_retries,
                     organization=organization,
@@ -390,7 +398,6 @@ class OpenAIChatCompletion(BaseLLM, BaseOpenAILLM):
                 openai_client=_new_client,
                 client_initialization_params=client_initialization_params,
                 client_type="openai",
-                litellm_owned_client=self.owns_wrapped_http_client(http_client),
             )
             return _new_client
 
@@ -407,15 +414,15 @@ class OpenAIChatCompletion(BaseLLM, BaseOpenAILLM):
         self,
         openai_aclient: AsyncOpenAI,
         data: dict,
-        timeout: float | httpx.Timeout,
+        timeout: Union[float, httpx.Timeout],
         logging_obj: LiteLLMLoggingObj,
-    ) -> tuple[dict, BaseModel]:
+    ) -> Tuple[dict, BaseModel]:
         """
         Helper to:
         - call chat.completions.create.with_raw_response when litellm.return_response_headers is True
         - call chat.completions.create by default
         """
-        start_time: Final = time.time()
+        start_time = time.time()
         try:
             raw_response = await openai_aclient.chat.completions.with_raw_response.create(**data, timeout=timeout)
             end_time = time.time()
@@ -424,7 +431,7 @@ class OpenAIChatCompletion(BaseLLM, BaseOpenAILLM):
                 headers = dict(raw_response.headers)
             else:
                 headers = {}
-            response: Final = raw_response.parse()
+            response = raw_response.parse()
             if not data.get("stream") and not hasattr(response, "model_dump"):
                 raise OpenAIError(
                     status_code=500,
@@ -433,7 +440,7 @@ class OpenAIChatCompletion(BaseLLM, BaseOpenAILLM):
             return headers, response
         except openai.APITimeoutError as e:
             end_time = time.time()
-            time_delta: Final = round(end_time - start_time, 2)
+            time_delta = round(end_time - start_time, 2)
             e.message += f" - timeout value={timeout}, time taken={time_delta} seconds"
             raise e
         except Exception as e:
@@ -444,9 +451,9 @@ class OpenAIChatCompletion(BaseLLM, BaseOpenAILLM):
         self,
         openai_client: OpenAI,
         data: dict,
-        timeout: float | httpx.Timeout,
+        timeout: Union[float, httpx.Timeout],
         logging_obj: LiteLLMLoggingObj,
-    ) -> tuple[dict, BaseModel]:
+    ) -> Tuple[dict, BaseModel]:
         """
         Helper to:
         - call chat.completions.create.with_raw_response when litellm.return_response_headers is True
@@ -460,7 +467,7 @@ class OpenAIChatCompletion(BaseLLM, BaseOpenAILLM):
                 headers = dict(raw_response.headers)
             else:
                 headers = {}
-            response: Final = raw_response.parse()
+            response = raw_response.parse()
             if not data.get("stream") and not hasattr(response, "model_dump"):
                 raise OpenAIError(
                     status_code=500,
@@ -472,21 +479,23 @@ class OpenAIChatCompletion(BaseLLM, BaseOpenAILLM):
         except Exception as e:
             if raw_response is not None:
                 raise Exception(
-                    f"error - {e}, Received response - {raw_response}, Type of response - {type(raw_response)}"
+                    "error - {}, Received response - {}, Type of response - {}".format(
+                        e, raw_response, type(raw_response)
+                    )
                 )
             else:
                 raise e
 
     async def _call_agentic_completion_hooks_openai(
         self,
-        response: object,
+        response: Any,
         model: str,
-        messages: list[dict],
-        optional_params: dict,
+        messages: List[Dict],
+        optional_params: Dict,
         logging_obj: LiteLLMLoggingObj,
         stream: bool,
-        litellm_params: dict,
-    ) -> object | None:
+        litellm_params: Dict,
+    ) -> Optional[Any]:
         """
         Call agentic completion hooks for all custom loggers (OpenAI Chat Completions API).
 
@@ -498,17 +507,17 @@ class OpenAIChatCompletion(BaseLLM, BaseOpenAILLM):
         from litellm._logging import verbose_logger
         from litellm.integrations.custom_logger import CustomLogger
 
-        callbacks: Final = litellm.callbacks + (logging_obj.dynamic_success_callbacks or [])
+        callbacks = litellm.callbacks + (logging_obj.dynamic_success_callbacks or [])
         # Avoid logging full callback objects to prevent leaking sensitive data
         verbose_logger.debug("LiteLLM.AgenticHooks: callbacks_count=%s", len(callbacks))
-        tools: Final = optional_params.get("tools", [])
+        tools = optional_params.get("tools", [])
         # Avoid logging full tools payloads; they may contain sensitive parameters
         verbose_logger.debug(
             "LiteLLM.AgenticHooks: tools_count=%s",
             len(tools) if isinstance(tools, list) else 1 if tools else 0,
         )
         # Get custom_llm_provider from litellm_params
-        custom_llm_provider: Final = litellm_params.get("custom_llm_provider", "openai")
+        custom_llm_provider = litellm_params.get("custom_llm_provider", "openai")
 
         for callback in callbacks:
             try:
@@ -537,7 +546,7 @@ class OpenAIChatCompletion(BaseLLM, BaseOpenAILLM):
                         kwargs_with_provider["custom_llm_provider"] = custom_llm_provider
 
                         # For OpenAI Chat Completions, use the chat completion agentic loop method
-                        agentic_response: object = await callback.async_run_chat_completion_agentic_loop(
+                        agentic_response = await callback.async_run_chat_completion_agentic_loop(
                             tools=tool_calls,
                             model=model,
                             messages=messages,
@@ -552,7 +561,7 @@ class OpenAIChatCompletion(BaseLLM, BaseOpenAILLM):
 
             except Exception as e:
                 verbose_logger.exception(
-                    "LiteLLM.AgenticHookError: Exception in agentic completion hooks for OpenAI: %s", e
+                    f"LiteLLM.AgenticHookError: Exception in agentic completion hooks for OpenAI: {str(e)}"
                 )
 
         return None
@@ -562,10 +571,10 @@ class OpenAIChatCompletion(BaseLLM, BaseOpenAILLM):
         response: ModelResponse,
         logging_obj: LiteLLMLoggingObj,
         model: str,
-        stream_options: dict | None = None,
+        stream_options: Optional[dict] = None,
     ) -> CustomStreamWrapper:
-        completion_stream: Final = MockResponseIterator(model_response=response)
-        streaming_response: Final = CustomStreamWrapper(
+        completion_stream = MockResponseIterator(model_response=response)
+        streaming_response = CustomStreamWrapper(
             completion_stream=completion_stream,
             model=model,
             custom_llm_provider="openai",
@@ -575,38 +584,38 @@ class OpenAIChatCompletion(BaseLLM, BaseOpenAILLM):
 
         return streaming_response
 
-    def completion(
+    def completion(  # type: ignore
         self,
         model_response: ModelResponse,
-        timeout: float | httpx.Timeout,
+        timeout: Union[float, httpx.Timeout],
         optional_params: dict,
         litellm_params: dict,
-        logging_obj: LiteLLMLoggingObj,
-        model: str | None = None,
-        messages: list | None = None,
-        print_verbose: Callable | None = None,
-        api_key: str | None = None,
-        api_base: str | None = None,
-        api_version: str | None = None,
-        dynamic_params: bool | None = None,
-        azure_ad_token: str | None = None,
+        logging_obj: Any,
+        model: Optional[str] = None,
+        messages: Optional[list] = None,
+        print_verbose: Optional[Callable] = None,
+        api_key: Optional[str] = None,
+        api_base: Optional[str] = None,
+        api_version: Optional[str] = None,
+        dynamic_params: Optional[bool] = None,
+        azure_ad_token: Optional[str] = None,
         acompletion: bool = False,
         logger_fn=None,
-        headers: dict | None = None,
+        headers: Optional[dict] = None,
         custom_prompt_dict: dict = {},
         client=None,
-        organization: str | None = None,
-        custom_llm_provider: str | None = None,
-        drop_params: bool | None = None,
+        organization: Optional[str] = None,
+        custom_llm_provider: Optional[str] = None,
+        drop_params: Optional[bool] = None,
         shared_session: Optional["ClientSession"] = None,
     ):
         super().completion(shared_session=shared_session)
         try:
             fake_stream: bool = False
             inference_params = optional_params.copy()
-            stream_options: Final[dict | None] = inference_params.pop("stream_options", None)
-            stream: Final[bool | None] = inference_params.pop("stream", False)
-            provider_config: BaseConfig | None = None
+            stream_options: Optional[dict] = inference_params.pop("stream_options", None)
+            stream: Optional[bool] = inference_params.pop("stream", False)
+            provider_config: Optional[BaseConfig] = None
 
             if custom_llm_provider is not None and model is not None:
                 try:
@@ -710,7 +719,7 @@ class OpenAIChatCompletion(BaseLLM, BaseOpenAILLM):
                     else:
                         if not isinstance(max_retries, int):
                             raise OpenAIError(status_code=422, message="max retries must be an int")
-                        openai_client: OpenAI = self._get_openai_client(
+                        openai_client: OpenAI = self._get_openai_client(  # type: ignore
                             is_async=False,
                             api_key=api_key,
                             api_base=api_base,
@@ -775,7 +784,7 @@ class OpenAIChatCompletion(BaseLLM, BaseOpenAILLM):
                     # e.message
                 except Exception as e:
                     if print_verbose is not None:
-                        print_verbose(f"openai.py: Received openai error - {e}")
+                        print_verbose(f"openai.py: Received openai error - {str(e)}")
                     if (
                         "Conversation roles must alternate user/assistant" in str(e)
                         or "user and assistant roles should be alternating" in str(e)
@@ -784,7 +793,7 @@ class OpenAIChatCompletion(BaseLLM, BaseOpenAILLM):
                             print_verbose("openai.py: REFORMATS THE MESSAGE!")
                         # reformat messages to ensure user/assistant are alternating, if there's either 2 consecutive 'user' messages or 2 consecutive 'assistant' message, add a blank 'user' or 'assistant' message to ensure compatibility
                         new_messages = []
-                        for i in range(len(messages) - 1):
+                        for i in range(len(messages) - 1):  # type: ignore
                             new_messages.append(messages[i])
                             if messages[i]["role"] == messages[i + 1]["role"]:
                                 if messages[i]["role"] == "user":
@@ -804,11 +813,11 @@ class OpenAIChatCompletion(BaseLLM, BaseOpenAILLM):
         except OpenAIError as e:
             raise e
         except Exception as e:
-            status_code: Final = getattr(e, "status_code", 500)
+            status_code = getattr(e, "status_code", 500)
             error_headers = getattr(e, "headers", None)
-            error_text: Final = getattr(e, "text", str(e))
-            error_response: Final = getattr(e, "response", None)
-            error_body: Final = getattr(e, "body", None)
+            error_text = getattr(e, "text", str(e))
+            error_response = getattr(e, "response", None)
+            error_body = getattr(e, "body", None)
             if error_headers is None and error_response:
                 error_headers = getattr(error_response, "headers", None)
             raise OpenAIError(
@@ -827,16 +836,16 @@ class OpenAIChatCompletion(BaseLLM, BaseOpenAILLM):
         model: str,
         model_response: ModelResponse,
         logging_obj: LiteLLMLoggingObj,
-        timeout: float | httpx.Timeout,
-        api_key: str | None = None,
-        api_base: str | None = None,
-        api_version: str | None = None,
-        organization: str | None = None,
+        timeout: Union[float, httpx.Timeout],
+        api_key: Optional[str] = None,
+        api_base: Optional[str] = None,
+        api_version: Optional[str] = None,
+        organization: Optional[str] = None,
         client=None,
         max_retries=None,
         headers=None,
-        drop_params: bool | None = None,
-        stream_options: dict | None = None,
+        drop_params: Optional[bool] = None,
+        stream_options: Optional[dict] = None,
         fake_stream: bool = False,
         shared_session: Optional["ClientSession"] = None,
     ):
@@ -850,7 +859,7 @@ class OpenAIChatCompletion(BaseLLM, BaseOpenAILLM):
         )
         for _ in range(2):  # if call fails due to alternating messages, retry with reformatted message
             try:
-                openai_aclient: AsyncOpenAI = self._get_openai_client(
+                openai_aclient: AsyncOpenAI = self._get_openai_client(  # type: ignore
                     is_async=True,
                     api_key=api_key,
                     api_base=api_base,
@@ -944,22 +953,22 @@ class OpenAIChatCompletion(BaseLLM, BaseOpenAILLM):
     def streaming(
         self,
         logging_obj,
-        timeout: float | httpx.Timeout,
+        timeout: Union[float, httpx.Timeout],
         data: dict,
         model: str,
-        api_key: str | None = None,
-        api_base: str | None = None,
-        api_version: str | None = None,
-        organization: str | None = None,
+        api_key: Optional[str] = None,
+        api_base: Optional[str] = None,
+        api_version: Optional[str] = None,
+        organization: Optional[str] = None,
         client=None,
         max_retries=None,
         headers=None,
-        stream_options: dict | None = None,
+        stream_options: Optional[dict] = None,
     ):
         data["stream"] = True
         data.update(self.get_stream_options(stream_options=stream_options, api_base=api_base))
 
-        openai_client: Final[OpenAI] = self._get_openai_client(
+        openai_client: OpenAI = self._get_openai_client(  # type: ignore
             is_async=False,
             api_key=api_key,
             api_base=api_base,
@@ -988,7 +997,7 @@ class OpenAIChatCompletion(BaseLLM, BaseOpenAILLM):
         )
 
         logging_obj.model_call_details["response_headers"] = headers
-        streamwrapper: Final = CustomStreamWrapper(
+        streamwrapper = CustomStreamWrapper(
             completion_stream=response,
             model=model,
             custom_llm_provider="openai",
@@ -1000,22 +1009,22 @@ class OpenAIChatCompletion(BaseLLM, BaseOpenAILLM):
 
     async def async_streaming(
         self,
-        timeout: float | httpx.Timeout,
+        timeout: Union[float, httpx.Timeout],
         messages: list,
         optional_params: dict,
         litellm_params: dict,
         provider_config: BaseConfig,
         model: str,
         logging_obj: LiteLLMLoggingObj,
-        api_key: str | None = None,
-        api_base: str | None = None,
-        api_version: str | None = None,
-        organization: str | None = None,
+        api_key: Optional[str] = None,
+        api_base: Optional[str] = None,
+        api_version: Optional[str] = None,
+        organization: Optional[str] = None,
         client=None,
         max_retries=None,
         headers=None,
-        drop_params: bool | None = None,
-        stream_options: dict | None = None,
+        drop_params: Optional[bool] = None,
+        stream_options: Optional[dict] = None,
         shared_session: Optional["ClientSession"] = None,
     ):
         response = None
@@ -1030,7 +1039,7 @@ class OpenAIChatCompletion(BaseLLM, BaseOpenAILLM):
         data.update(self.get_stream_options(stream_options=stream_options, api_base=api_base))
         for _ in range(2):
             try:
-                openai_aclient: AsyncOpenAI = self._get_openai_client(
+                openai_aclient: AsyncOpenAI = self._get_openai_client(  # type: ignore
                     is_async=True,
                     api_key=api_key,
                     api_base=api_base,
@@ -1090,7 +1099,7 @@ class OpenAIChatCompletion(BaseLLM, BaseOpenAILLM):
                 if response is not None and hasattr(response, "text"):
                     raise OpenAIError(
                         status_code=status_code,
-                        message=f"{e}\n\nOriginal Response: {response.text}",
+                        message=f"{str(e)}\n\nOriginal Response: {response.text}",  # type: ignore
                         headers=error_headers,
                         body=exception_body,
                     )
@@ -1112,12 +1121,12 @@ class OpenAIChatCompletion(BaseLLM, BaseOpenAILLM):
                     else:
                         raise OpenAIError(
                             status_code=500,
-                            message=f"{e}",
+                            message=f"{str(e)}",
                             headers=error_headers,
                             body=exception_body,
                         )
 
-    def get_stream_options(self, stream_options: dict | None, api_base: str | None) -> dict:
+    def get_stream_options(self, stream_options: Optional[dict], api_base: Optional[str]) -> dict:
         """
         Pass `stream_options` to the data dict for OpenAI requests
         """
@@ -1135,7 +1144,7 @@ class OpenAIChatCompletion(BaseLLM, BaseOpenAILLM):
         self,
         openai_aclient: AsyncOpenAI,
         data: dict,
-        timeout: float | httpx.Timeout,
+        timeout: Union[float, httpx.Timeout],
         logging_obj: LiteLLMLoggingObj,
     ):
         """
@@ -1144,9 +1153,9 @@ class OpenAIChatCompletion(BaseLLM, BaseOpenAILLM):
         - call embeddings.create by default
         """
         try:
-            raw_response = await openai_aclient.embeddings.with_raw_response.create(**data, timeout=timeout)
-            headers: Final = dict(raw_response.headers)
-            response: Final = raw_response.parse()
+            raw_response = await openai_aclient.embeddings.with_raw_response.create(**data, timeout=timeout)  # type: ignore
+            headers = dict(raw_response.headers)
+            response = raw_response.parse()
             return headers, response
         except Exception as e:
             raise e
@@ -1156,7 +1165,7 @@ class OpenAIChatCompletion(BaseLLM, BaseOpenAILLM):
         self,
         openai_client: OpenAI,
         data: dict,
-        timeout: float | httpx.Timeout,
+        timeout: Union[float, httpx.Timeout],
         logging_obj: LiteLLMLoggingObj,
     ):
         """
@@ -1165,10 +1174,10 @@ class OpenAIChatCompletion(BaseLLM, BaseOpenAILLM):
         - call embeddings.create by default
         """
         try:
-            raw_response = openai_client.embeddings.with_raw_response.create(**data, timeout=timeout)
+            raw_response = openai_client.embeddings.with_raw_response.create(**data, timeout=timeout)  # type: ignore
 
-            headers: Final = dict(raw_response.headers)
-            response: Final = raw_response.parse()
+            headers = dict(raw_response.headers)
+            response = raw_response.parse()
             return headers, response
         except Exception as e:
             raise e
@@ -1180,14 +1189,14 @@ class OpenAIChatCompletion(BaseLLM, BaseOpenAILLM):
         model_response: EmbeddingResponse,
         timeout: float,
         logging_obj: LiteLLMLoggingObj,
-        api_key: str | None = None,
-        api_base: str | None = None,
-        client: AsyncOpenAI | None = None,
+        api_key: Optional[str] = None,
+        api_base: Optional[str] = None,
+        client: Optional[AsyncOpenAI] = None,
         max_retries=None,
         shared_session: Optional["ClientSession"] = None,
     ):
         try:
-            openai_aclient: Final[AsyncOpenAI] = self._get_openai_client(
+            openai_aclient: AsyncOpenAI = self._get_openai_client(  # type: ignore
                 is_async=True,
                 api_key=api_key,
                 api_base=api_base,
@@ -1203,7 +1212,7 @@ class OpenAIChatCompletion(BaseLLM, BaseOpenAILLM):
                 logging_obj=logging_obj,
             )
             logging_obj.model_call_details["response_headers"] = headers
-            stringified_response: Final = response.model_dump()
+            stringified_response = response.model_dump()
             ## LOGGING
             logging_obj.post_call(
                 input=input,
@@ -1211,12 +1220,12 @@ class OpenAIChatCompletion(BaseLLM, BaseOpenAILLM):
                 additional_args={"complete_input_dict": data},
                 original_response=stringified_response,
             )
-            returned_response: Final[EmbeddingResponse] = convert_to_model_response_object(
+            returned_response: EmbeddingResponse = convert_to_model_response_object(
                 response_object=stringified_response,
                 model_response_object=model_response,
                 response_type="embedding",
                 _response_headers=headers,
-            )
+            )  # type: ignore
             return returned_response
         except OpenAIError as e:
             ## LOGGING
@@ -1235,15 +1244,15 @@ class OpenAIChatCompletion(BaseLLM, BaseOpenAILLM):
                 additional_args={"complete_input_dict": data},
                 original_response=str(e),
             )
-            status_code: Final = getattr(e, "status_code", 500)
+            status_code = getattr(e, "status_code", 500)
             error_headers = getattr(e, "headers", None)
-            error_text: Final = getattr(e, "text", str(e))
-            error_response: Final = getattr(e, "response", None)
+            error_text = getattr(e, "text", str(e))
+            error_response = getattr(e, "response", None)
             if error_headers is None and error_response:
                 error_headers = getattr(error_response, "headers", None)
             raise OpenAIError(status_code=status_code, message=error_text, headers=error_headers)
 
-    def embedding(
+    def embedding(  # type: ignore
         self,
         model: str,
         input: list,
@@ -1251,16 +1260,16 @@ class OpenAIChatCompletion(BaseLLM, BaseOpenAILLM):
         logging_obj,
         model_response: EmbeddingResponse,
         optional_params: dict,
-        api_key: str | None = None,
-        api_base: str | None = None,
+        api_key: Optional[str] = None,
+        api_base: Optional[str] = None,
         client=None,
         aembedding=None,
-        max_retries: int | None = None,
+        max_retries: Optional[int] = None,
         shared_session: Optional["ClientSession"] = None,
     ) -> EmbeddingResponse:
         super().embedding()
         try:
-            data: Final = {"model": model, "input": input, **optional_params}
+            data = {"model": model, "input": input, **optional_params}
             max_retries = max_retries or litellm.DEFAULT_MAX_RETRIES
             if not isinstance(max_retries, int):
                 raise OpenAIError(status_code=422, message="max retries must be an int")
@@ -1272,7 +1281,7 @@ class OpenAIChatCompletion(BaseLLM, BaseOpenAILLM):
             )
 
             if aembedding is True:
-                return self.aembedding(
+                return self.aembedding(  # type: ignore
                     data=data,
                     input=input,
                     logging_obj=logging_obj,
@@ -1285,7 +1294,7 @@ class OpenAIChatCompletion(BaseLLM, BaseOpenAILLM):
                     shared_session=shared_session,
                 )
 
-            openai_client: Final[OpenAI] = self._get_openai_client(
+            openai_client: OpenAI = self._get_openai_client(  # type: ignore
                 is_async=False,
                 api_key=api_key,
                 api_base=api_base,
@@ -1295,13 +1304,13 @@ class OpenAIChatCompletion(BaseLLM, BaseOpenAILLM):
             )
 
             ## embedding CALL
-            headers: dict | None = None
+            headers: Optional[Dict] = None
             headers, sync_embedding_response = self.make_sync_openai_embedding_request(
                 openai_client=openai_client,
                 data=data,
                 timeout=timeout,
                 logging_obj=logging_obj,
-            )
+            )  # type: ignore
 
             ## LOGGING
             logging_obj.model_call_details["response_headers"] = headers
@@ -1311,20 +1320,20 @@ class OpenAIChatCompletion(BaseLLM, BaseOpenAILLM):
                 additional_args={"complete_input_dict": data},
                 original_response=sync_embedding_response,
             )
-            response: Final[EmbeddingResponse] = convert_to_model_response_object(
+            response: EmbeddingResponse = convert_to_model_response_object(
                 response_object=sync_embedding_response.model_dump(),
                 model_response_object=model_response,
                 _response_headers=headers,
                 response_type="embedding",
-            )
+            )  # type: ignore
             return response
         except OpenAIError as e:
             raise e
         except Exception as e:
-            status_code: Final = getattr(e, "status_code", 500)
+            status_code = getattr(e, "status_code", 500)
             error_headers = getattr(e, "headers", None)
-            error_text: Final = getattr(e, "text", str(e))
-            error_response: Final = getattr(e, "response", None)
+            error_text = getattr(e, "text", str(e))
+            error_response = getattr(e, "response", None)
             if error_headers is None and error_response:
                 error_headers = getattr(error_response, "headers", None)
             raise OpenAIError(status_code=status_code, message=error_text, headers=error_headers)
@@ -1336,16 +1345,16 @@ class OpenAIChatCompletion(BaseLLM, BaseOpenAILLM):
         model_response: ModelResponse,
         timeout: float,
         logging_obj: Any,
-        api_key: str | None = None,
-        api_base: str | None = None,
+        api_key: Optional[str] = None,
+        api_base: Optional[str] = None,
         client=None,
         max_retries=None,
-        organization: str | None = None,
-        headers: dict | None = None,
+        organization: Optional[str] = None,
+        headers: Optional[dict] = None,
     ):
         response = None
         try:
-            openai_aclient: Final = self._get_openai_client(
+            openai_aclient = self._get_openai_client(
                 is_async=True,
                 api_key=api_key,
                 api_base=api_base,
@@ -1357,8 +1366,8 @@ class OpenAIChatCompletion(BaseLLM, BaseOpenAILLM):
 
             if headers:
                 data["extra_headers"] = headers
-            response = await openai_aclient.images.generate(**data, timeout=timeout)
-            stringified_response: Final = response.model_dump()
+            response = await openai_aclient.images.generate(**data, timeout=timeout)  # type: ignore
+            stringified_response = response.model_dump()
             ## LOGGING
             logging_obj.post_call(
                 input=prompt,
@@ -1370,7 +1379,7 @@ class OpenAIChatCompletion(BaseLLM, BaseOpenAILLM):
                 response_object=stringified_response,
                 model_response_object=model_response,
                 response_type="image_generation",
-            )
+            )  # type: ignore
         except Exception as e:
             ## LOGGING
             logging_obj.post_call(
@@ -1382,23 +1391,23 @@ class OpenAIChatCompletion(BaseLLM, BaseOpenAILLM):
 
     def image_generation(
         self,
-        model: str | None,
+        model: Optional[str],
         prompt: str,
         timeout: float,
         optional_params: dict,
         logging_obj: Any,
-        api_key: str | None = None,
-        api_base: str | None = None,
-        model_response: ImageResponse | None = None,
+        api_key: Optional[str] = None,
+        api_base: Optional[str] = None,
+        model_response: Optional[ImageResponse] = None,
         client=None,
         aimg_generation=None,
-        organization: str | None = None,
-        headers: dict | None = None,
+        organization: Optional[str] = None,
+        headers: Optional[dict] = None,
     ) -> ImageResponse:
         data = {}
         try:
             data = {"model": model, "prompt": prompt, **optional_params}
-            max_retries: Final = data.pop("max_retries", 2)
+            max_retries = data.pop("max_retries", 2)
             if not isinstance(max_retries, int):
                 raise OpenAIError(status_code=422, message="max retries must be an int")
 
@@ -1415,9 +1424,9 @@ class OpenAIChatCompletion(BaseLLM, BaseOpenAILLM):
                     max_retries=max_retries,
                     organization=organization,
                     headers=headers,
-                )
+                )  # type: ignore
 
-            openai_client: Final[OpenAI] = self._get_openai_client(
+            openai_client: OpenAI = self._get_openai_client(  # type: ignore
                 is_async=False,
                 api_key=api_key,
                 api_base=api_base,
@@ -1442,9 +1451,9 @@ class OpenAIChatCompletion(BaseLLM, BaseOpenAILLM):
             ## COMPLETION CALL
             if headers:
                 data["extra_headers"] = headers
-            _response: Final = openai_client.images.generate(**data, timeout=timeout)
+            _response = openai_client.images.generate(**data, timeout=timeout)  # type: ignore
 
-            response: Final = _response.model_dump()
+            response = _response.model_dump()
             ## LOGGING
             logging_obj.post_call(
                 input=prompt,
@@ -1456,7 +1465,7 @@ class OpenAIChatCompletion(BaseLLM, BaseOpenAILLM):
                 response_object=response,
                 model_response_object=model_response,
                 response_type="image_generation",
-            )
+            )  # type: ignore
         except OpenAIError as e:
             ## LOGGING
             logging_obj.post_call(
@@ -1485,13 +1494,13 @@ class OpenAIChatCompletion(BaseLLM, BaseOpenAILLM):
         input: str,
         voice: str,
         optional_params: dict,
-        api_key: str | None,
-        api_base: str | None,
-        organization: str | None,
-        project: str | None,
+        api_key: Optional[str],
+        api_base: Optional[str],
+        organization: Optional[str],
+        project: Optional[str],
         max_retries: int,
-        timeout: float | httpx.Timeout,
-        aspeech: bool | None = None,
+        timeout: Union[float, httpx.Timeout],
+        aspeech: Optional[bool] = None,
         client=None,
         shared_session: Optional["ClientSession"] = None,
     ) -> HttpxBinaryResponseContent:
@@ -1509,9 +1518,9 @@ class OpenAIChatCompletion(BaseLLM, BaseOpenAILLM):
                 timeout=timeout,
                 client=client,
                 shared_session=shared_session,
-            )
+            )  # type: ignore
 
-        openai_client: Final = self._get_openai_client(
+        openai_client = self._get_openai_client(
             is_async=False,
             api_key=api_key,
             api_base=api_base,
@@ -1521,9 +1530,9 @@ class OpenAIChatCompletion(BaseLLM, BaseOpenAILLM):
             shared_session=shared_session,
         )
 
-        response: Final = cast(OpenAI, openai_client).audio.speech.create(
+        response = cast(OpenAI, openai_client).audio.speech.create(
             model=model,
-            voice=voice,
+            voice=voice,  # type: ignore
             input=input,
             **optional_params,
         )
@@ -1535,16 +1544,16 @@ class OpenAIChatCompletion(BaseLLM, BaseOpenAILLM):
         input: str,
         voice: str,
         optional_params: dict,
-        api_key: str | None,
-        api_base: str | None,
-        organization: str | None,
-        project: str | None,
+        api_key: Optional[str],
+        api_base: Optional[str],
+        organization: Optional[str],
+        project: Optional[str],
         max_retries: int,
-        timeout: float | httpx.Timeout,
+        timeout: Union[float, httpx.Timeout],
         client=None,
         shared_session: Optional["ClientSession"] = None,
     ) -> HttpxBinaryResponseContent:
-        openai_client: Final = cast(
+        openai_client = cast(
             AsyncOpenAI,
             self._get_openai_client(
                 is_async=True,
@@ -1557,9 +1566,9 @@ class OpenAIChatCompletion(BaseLLM, BaseOpenAILLM):
             ),
         )
 
-        response: Final = await openai_client.audio.speech.create(
+        response = await openai_client.audio.speech.create(
             model=model,
-            voice=voice,
+            voice=voice,  # type: ignore
             input=input,
             **optional_params,
         )
@@ -1583,18 +1592,18 @@ class OpenAIFilesAPI(BaseLLM):
 
     def get_openai_client(
         self,
-        api_key: str | None,
-        api_base: str | None,
-        timeout: float | httpx.Timeout,
-        max_retries: int | None,
-        organization: str | None,
-        client: OpenAI | AsyncOpenAI | None = None,
+        api_key: Optional[str],
+        api_base: Optional[str],
+        timeout: Union[float, httpx.Timeout],
+        max_retries: Optional[int],
+        organization: Optional[str],
+        client: Optional[Union[OpenAI, AsyncOpenAI]] = None,
         _is_async: bool = False,
-    ) -> OpenAI | AsyncOpenAI | None:
-        received_args: Final[Mapping[str, object]] = locals()
-        openai_client: OpenAI | AsyncOpenAI | None = None
+    ) -> Optional[Union[OpenAI, AsyncOpenAI]]:
+        received_args = locals()
+        openai_client: Optional[Union[OpenAI, AsyncOpenAI]] = None
         if client is None:
-            data: Final = {}
+            data = {}
             for k, v in received_args.items():
                 if k == "self" or k == "client" or k == "_is_async":
                     pass
@@ -1605,7 +1614,7 @@ class OpenAIFilesAPI(BaseLLM):
             if _is_async is True:
                 openai_client = AsyncOpenAI(**data)
             else:
-                openai_client = OpenAI(**data)
+                openai_client = OpenAI(**data)  # type: ignore
         else:
             openai_client = client
 
@@ -1616,21 +1625,21 @@ class OpenAIFilesAPI(BaseLLM):
         create_file_data: CreateFileRequest,
         openai_client: AsyncOpenAI,
     ) -> OpenAIFileObject:
-        response: Final = await openai_client.files.create(**create_file_data)
-        return OpenAIFileObject.model_validate(response.model_dump())
+        response = await openai_client.files.create(**create_file_data)  # type: ignore[arg-type]
+        return OpenAIFileObject(**response.model_dump())
 
     def create_file(
         self,
         _is_async: bool,
         create_file_data: CreateFileRequest,
         api_base: str,
-        api_key: str | None,
-        timeout: float | httpx.Timeout,
-        max_retries: int | None,
-        organization: str | None,
-        client: OpenAI | AsyncOpenAI | None = None,
-    ) -> OpenAIFileObject | Coroutine[None, None, OpenAIFileObject]:
-        openai_client: Final[OpenAI | AsyncOpenAI | None] = self.get_openai_client(
+        api_key: Optional[str],
+        timeout: Union[float, httpx.Timeout],
+        max_retries: Optional[int],
+        organization: Optional[str],
+        client: Optional[Union[OpenAI, AsyncOpenAI]] = None,
+    ) -> Union[OpenAIFileObject, Coroutine[Any, Any, OpenAIFileObject]]:
+        openai_client: Optional[Union[OpenAI, AsyncOpenAI]] = self.get_openai_client(
             api_key=api_key,
             api_base=api_base,
             timeout=timeout,
@@ -1649,16 +1658,18 @@ class OpenAIFilesAPI(BaseLLM):
                 raise ValueError(
                     "OpenAI client is not an instance of AsyncOpenAI. Make sure you passed an AsyncOpenAI client."
                 )
-            return self.acreate_file(create_file_data=create_file_data, openai_client=openai_client)
-        response: Final = cast(OpenAI, openai_client).files.create(**create_file_data)
-        return OpenAIFileObject.model_validate(response.model_dump())
+            return self.acreate_file(  # type: ignore
+                create_file_data=create_file_data, openai_client=openai_client
+            )
+        response = cast(OpenAI, openai_client).files.create(**create_file_data)  # type: ignore[arg-type]
+        return OpenAIFileObject(**response.model_dump())
 
     async def afile_content(
         self,
         file_content_request: FileContentRequest,
         openai_client: AsyncOpenAI,
     ) -> HttpxBinaryResponseContent:
-        response: Final = await openai_client.files.content(**file_content_request)
+        response = await openai_client.files.content(**file_content_request)
         return HttpxBinaryResponseContent(response=response.response)
 
     def file_content(
@@ -1666,13 +1677,13 @@ class OpenAIFilesAPI(BaseLLM):
         _is_async: bool,
         file_content_request: FileContentRequest,
         api_base: str,
-        api_key: str | None,
-        timeout: float | httpx.Timeout,
-        max_retries: int | None,
-        organization: str | None,
-        client: OpenAI | AsyncOpenAI | None = None,
-    ) -> HttpxBinaryResponseContent | Coroutine[None, None, HttpxBinaryResponseContent]:
-        openai_client: Final[OpenAI | AsyncOpenAI | None] = self.get_openai_client(
+        api_key: Optional[str],
+        timeout: Union[float, httpx.Timeout],
+        max_retries: Optional[int],
+        organization: Optional[str],
+        client: Optional[Union[OpenAI, AsyncOpenAI]] = None,
+    ) -> Union[HttpxBinaryResponseContent, Coroutine[Any, Any, HttpxBinaryResponseContent]]:
+        openai_client: Optional[Union[OpenAI, AsyncOpenAI]] = self.get_openai_client(
             api_key=api_key,
             api_base=api_base,
             timeout=timeout,
@@ -1691,11 +1702,11 @@ class OpenAIFilesAPI(BaseLLM):
                 raise ValueError(
                     "OpenAI client is not an instance of AsyncOpenAI. Make sure you passed an AsyncOpenAI client."
                 )
-            return self.afile_content(
+            return self.afile_content(  # type: ignore
                 file_content_request=file_content_request,
                 openai_client=openai_client,
             )
-        response: Final = cast(OpenAI, openai_client).files.content(**file_content_request)
+        response = cast(OpenAI, openai_client).files.content(**file_content_request)
 
         return HttpxBinaryResponseContent(response=response.response)
 
@@ -1705,12 +1716,12 @@ class OpenAIFilesAPI(BaseLLM):
         openai_client: AsyncOpenAI,
         chunk_size: int = 1024 * 1024,
     ) -> FileContentStreamingResult:
-        response_cm: Final = openai_client.files.with_streaming_response.content(**file_content_request)
-        response: Final = await response_cm.__aenter__()
-        headers: Final = dict(response.headers)
+        response_cm = openai_client.files.with_streaming_response.content(**file_content_request)
+        response = await response_cm.__aenter__()
+        headers = dict(response.headers)
 
         async def _stream() -> AsyncIterator[bytes]:
-            exc: BaseException | None = None
+            exc: Optional[BaseException] = None
             try:
                 async for chunk in response.iter_bytes(chunk_size=chunk_size):
                     yield chunk
@@ -1730,14 +1741,14 @@ class OpenAIFilesAPI(BaseLLM):
         _is_async: bool,
         file_content_request: FileContentRequest,
         api_base: str,
-        api_key: str | None,
-        timeout: float | httpx.Timeout,
-        max_retries: int | None,
-        organization: str | None,
+        api_key: Optional[str],
+        timeout: Union[float, httpx.Timeout],
+        max_retries: Optional[int],
+        organization: Optional[str],
         chunk_size: int = 1024 * 1024,
-        client: OpenAI | AsyncOpenAI | None = None,
+        client: Optional[Union[OpenAI, AsyncOpenAI]] = None,
     ) -> FileContentStreamingResult:
-        openai_client: Final[OpenAI | AsyncOpenAI | None] = self.get_openai_client(
+        openai_client: Optional[Union[OpenAI, AsyncOpenAI]] = self.get_openai_client(
             api_key=api_key,
             api_base=api_base,
             timeout=timeout,
@@ -1756,18 +1767,18 @@ class OpenAIFilesAPI(BaseLLM):
                 raise ValueError(
                     "OpenAI client is not an instance of AsyncOpenAI. Make sure you passed an AsyncOpenAI client."
                 )
-            return self.afile_content_streaming(
+            return self.afile_content_streaming(  # type: ignore
                 file_content_request=file_content_request,
                 openai_client=openai_client,
                 chunk_size=chunk_size,
             )
 
-        response_cm: Final = cast(OpenAI, openai_client).files.with_streaming_response.content(**file_content_request)
-        response: Final = response_cm.__enter__()
-        headers: Final = dict(response.headers)
+        response_cm = cast(OpenAI, openai_client).files.with_streaming_response.content(**file_content_request)
+        response = response_cm.__enter__()
+        headers = dict(response.headers)
 
         def _stream() -> Iterator[bytes]:
-            exc: BaseException | None = None
+            exc: Optional[BaseException] = None
             try:
                 yield from response.iter_bytes(chunk_size=chunk_size)
             except BaseException as e:
@@ -1786,7 +1797,7 @@ class OpenAIFilesAPI(BaseLLM):
         file_id: str,
         openai_client: AsyncOpenAI,
     ) -> FileObject:
-        response: Final = await openai_client.files.retrieve(file_id=file_id)
+        response = await openai_client.files.retrieve(file_id=file_id)
         return response
 
     def retrieve_file(
@@ -1794,13 +1805,13 @@ class OpenAIFilesAPI(BaseLLM):
         _is_async: bool,
         file_id: str,
         api_base: str,
-        api_key: str | None,
-        timeout: float | httpx.Timeout,
-        max_retries: int | None,
-        organization: str | None,
-        client: OpenAI | AsyncOpenAI | None = None,
+        api_key: Optional[str],
+        timeout: Union[float, httpx.Timeout],
+        max_retries: Optional[int],
+        organization: Optional[str],
+        client: Optional[Union[OpenAI, AsyncOpenAI]] = None,
     ):
-        openai_client: Final[OpenAI | AsyncOpenAI | None] = self.get_openai_client(
+        openai_client: Optional[Union[OpenAI, AsyncOpenAI]] = self.get_openai_client(
             api_key=api_key,
             api_base=api_base,
             timeout=timeout,
@@ -1819,11 +1830,11 @@ class OpenAIFilesAPI(BaseLLM):
                 raise ValueError(
                     "OpenAI client is not an instance of AsyncOpenAI. Make sure you passed an AsyncOpenAI client."
                 )
-            return self.aretrieve_file(
+            return self.aretrieve_file(  # type: ignore
                 file_id=file_id,
                 openai_client=openai_client,
             )
-        response: Final = openai_client.files.retrieve(file_id=file_id)
+        response = openai_client.files.retrieve(file_id=file_id)
 
         return response
 
@@ -1832,7 +1843,7 @@ class OpenAIFilesAPI(BaseLLM):
         file_id: str,
         openai_client: AsyncOpenAI,
     ) -> FileDeleted:
-        response: Final = await openai_client.files.delete(file_id=file_id)
+        response = await openai_client.files.delete(file_id=file_id)
         return response
 
     def delete_file(
@@ -1840,13 +1851,13 @@ class OpenAIFilesAPI(BaseLLM):
         _is_async: bool,
         file_id: str,
         api_base: str,
-        api_key: str | None,
-        timeout: float | httpx.Timeout,
-        max_retries: int | None,
-        organization: str | None,
-        client: OpenAI | AsyncOpenAI | None = None,
+        api_key: Optional[str],
+        timeout: Union[float, httpx.Timeout],
+        max_retries: Optional[int],
+        organization: Optional[str],
+        client: Optional[Union[OpenAI, AsyncOpenAI]] = None,
     ):
-        openai_client: Final[OpenAI | AsyncOpenAI | None] = self.get_openai_client(
+        openai_client: Optional[Union[OpenAI, AsyncOpenAI]] = self.get_openai_client(
             api_key=api_key,
             api_base=api_base,
             timeout=timeout,
@@ -1865,18 +1876,18 @@ class OpenAIFilesAPI(BaseLLM):
                 raise ValueError(
                     "OpenAI client is not an instance of AsyncOpenAI. Make sure you passed an AsyncOpenAI client."
                 )
-            return self.adelete_file(
+            return self.adelete_file(  # type: ignore
                 file_id=file_id,
                 openai_client=openai_client,
             )
-        response: Final = openai_client.files.delete(file_id=file_id)
+        response = openai_client.files.delete(file_id=file_id)
 
         return response
 
     async def alist_files(
         self,
         openai_client: AsyncOpenAI,
-        purpose: str | None = None,
+        purpose: Optional[str] = None,
     ):
         if isinstance(purpose, str):
             response = await openai_client.files.list(purpose=purpose)
@@ -1888,14 +1899,14 @@ class OpenAIFilesAPI(BaseLLM):
         self,
         _is_async: bool,
         api_base: str,
-        api_key: str | None,
-        timeout: float | httpx.Timeout,
-        max_retries: int | None,
-        organization: str | None,
-        purpose: str | None = None,
-        client: OpenAI | AsyncOpenAI | None = None,
+        api_key: Optional[str],
+        timeout: Union[float, httpx.Timeout],
+        max_retries: Optional[int],
+        organization: Optional[str],
+        purpose: Optional[str] = None,
+        client: Optional[Union[OpenAI, AsyncOpenAI]] = None,
     ):
-        openai_client: Final[OpenAI | AsyncOpenAI | None] = self.get_openai_client(
+        openai_client: Optional[Union[OpenAI, AsyncOpenAI]] = self.get_openai_client(
             api_key=api_key,
             api_base=api_base,
             timeout=timeout,
@@ -1914,7 +1925,7 @@ class OpenAIFilesAPI(BaseLLM):
                 raise ValueError(
                     "OpenAI client is not an instance of AsyncOpenAI. Make sure you passed an AsyncOpenAI client."
                 )
-            return self.alist_files(
+            return self.alist_files(  # type: ignore
                 purpose=purpose,
                 openai_client=openai_client,
             )
@@ -1941,18 +1952,18 @@ class OpenAIBatchesAPI(BaseLLM):
 
     def get_openai_client(
         self,
-        api_key: str | None,
-        api_base: str | None,
-        timeout: float | httpx.Timeout,
-        max_retries: int | None,
-        organization: str | None,
-        client: OpenAI | AsyncOpenAI | None = None,
+        api_key: Optional[str],
+        api_base: Optional[str],
+        timeout: Union[float, httpx.Timeout],
+        max_retries: Optional[int],
+        organization: Optional[str],
+        client: Optional[Union[OpenAI, AsyncOpenAI]] = None,
         _is_async: bool = False,
-    ) -> OpenAI | AsyncOpenAI | None:
-        received_args: Final[Mapping[str, object]] = locals()
-        openai_client: OpenAI | AsyncOpenAI | None = None
+    ) -> Optional[Union[OpenAI, AsyncOpenAI]]:
+        received_args = locals()
+        openai_client: Optional[Union[OpenAI, AsyncOpenAI]] = None
         if client is None:
-            data: Final = {}
+            data = {}
             for k, v in received_args.items():
                 if k == "self" or k == "client" or k == "_is_async":
                     pass
@@ -1963,7 +1974,7 @@ class OpenAIBatchesAPI(BaseLLM):
             if _is_async is True:
                 openai_client = AsyncOpenAI(**data)
             else:
-                openai_client = OpenAI(**data)
+                openai_client = OpenAI(**data)  # type: ignore
         else:
             openai_client = client
 
@@ -1974,21 +1985,21 @@ class OpenAIBatchesAPI(BaseLLM):
         create_batch_data: CreateBatchRequest,
         openai_client: AsyncOpenAI,
     ) -> LiteLLMBatch:
-        response: Final = await openai_client.batches.create(**create_batch_data)
-        return LiteLLMBatch.model_validate(response.model_dump())
+        response = await openai_client.batches.create(**create_batch_data)  # type: ignore[arg-type]
+        return LiteLLMBatch(**response.model_dump())
 
     def create_batch(
         self,
         _is_async: bool,
         create_batch_data: CreateBatchRequest,
-        api_key: str | None,
-        api_base: str | None,
-        timeout: float | httpx.Timeout,
-        max_retries: int | None,
-        organization: str | None,
-        client: OpenAI | AsyncOpenAI | None = None,
-    ) -> LiteLLMBatch | Coroutine[None, None, LiteLLMBatch]:
-        openai_client: Final[OpenAI | AsyncOpenAI | None] = self.get_openai_client(
+        api_key: Optional[str],
+        api_base: Optional[str],
+        timeout: Union[float, httpx.Timeout],
+        max_retries: Optional[int],
+        organization: Optional[str],
+        client: Optional[Union[OpenAI, AsyncOpenAI]] = None,
+    ) -> Union[LiteLLMBatch, Coroutine[Any, Any, LiteLLMBatch]]:
+        openai_client: Optional[Union[OpenAI, AsyncOpenAI]] = self.get_openai_client(
             api_key=api_key,
             api_base=api_base,
             timeout=timeout,
@@ -2007,10 +2018,12 @@ class OpenAIBatchesAPI(BaseLLM):
                 raise ValueError(
                     "OpenAI client is not an instance of AsyncOpenAI. Make sure you passed an AsyncOpenAI client."
                 )
-            return self.acreate_batch(create_batch_data=create_batch_data, openai_client=openai_client)
-        response: Final = cast(OpenAI, openai_client).batches.create(**create_batch_data)
+            return self.acreate_batch(  # type: ignore
+                create_batch_data=create_batch_data, openai_client=openai_client
+            )
+        response = cast(OpenAI, openai_client).batches.create(**create_batch_data)  # type: ignore[arg-type]
 
-        return LiteLLMBatch.model_validate(response.model_dump())
+        return LiteLLMBatch(**response.model_dump())
 
     async def aretrieve_batch(
         self,
@@ -2018,21 +2031,21 @@ class OpenAIBatchesAPI(BaseLLM):
         openai_client: AsyncOpenAI,
     ) -> LiteLLMBatch:
         verbose_logger.debug("retrieving batch, args= %s", retrieve_batch_data)
-        response: Final = await openai_client.batches.retrieve(**retrieve_batch_data)
-        return LiteLLMBatch.model_validate(response.model_dump())
+        response = await openai_client.batches.retrieve(**retrieve_batch_data)  # type: ignore[arg-type]
+        return LiteLLMBatch(**response.model_dump())
 
     def retrieve_batch(
         self,
         _is_async: bool,
         retrieve_batch_data: RetrieveBatchRequest,
-        api_key: str | None,
-        api_base: str | None,
-        timeout: float | httpx.Timeout,
-        max_retries: int | None,
-        organization: str | None,
-        client: OpenAI | None = None,
+        api_key: Optional[str],
+        api_base: Optional[str],
+        timeout: Union[float, httpx.Timeout],
+        max_retries: Optional[int],
+        organization: Optional[str],
+        client: Optional[OpenAI] = None,
     ):
-        openai_client: Final[OpenAI | AsyncOpenAI | None] = self.get_openai_client(
+        openai_client: Optional[Union[OpenAI, AsyncOpenAI]] = self.get_openai_client(
             api_key=api_key,
             api_base=api_base,
             timeout=timeout,
@@ -2051,9 +2064,11 @@ class OpenAIBatchesAPI(BaseLLM):
                 raise ValueError(
                     "OpenAI client is not an instance of AsyncOpenAI. Make sure you passed an AsyncOpenAI client."
                 )
-            return self.aretrieve_batch(retrieve_batch_data=retrieve_batch_data, openai_client=openai_client)
-        response: Final = cast(OpenAI, openai_client).batches.retrieve(**retrieve_batch_data)
-        return LiteLLMBatch.model_validate(response.model_dump())
+            return self.aretrieve_batch(  # type: ignore
+                retrieve_batch_data=retrieve_batch_data, openai_client=openai_client
+            )
+        response = cast(OpenAI, openai_client).batches.retrieve(**retrieve_batch_data)  # type: ignore[arg-type]
+        return LiteLLMBatch(**response.model_dump())
 
     async def acancel_batch(
         self,
@@ -2061,21 +2076,21 @@ class OpenAIBatchesAPI(BaseLLM):
         openai_client: AsyncOpenAI,
     ) -> LiteLLMBatch:
         verbose_logger.debug("async cancelling batch, args= %s", cancel_batch_data)
-        response: Final = await openai_client.batches.cancel(**cancel_batch_data)
-        return LiteLLMBatch.model_validate(response.model_dump())
+        response = await openai_client.batches.cancel(**cancel_batch_data)
+        return LiteLLMBatch(**response.model_dump())
 
     def cancel_batch(
         self,
         _is_async: bool,
         cancel_batch_data: CancelBatchRequest,
-        api_key: str | None,
-        api_base: str | None,
-        timeout: float | httpx.Timeout,
-        max_retries: int | None,
-        organization: str | None,
-        client: OpenAI | None = None,
+        api_key: Optional[str],
+        api_base: Optional[str],
+        timeout: Union[float, httpx.Timeout],
+        max_retries: Optional[int],
+        organization: Optional[str],
+        client: Optional[OpenAI] = None,
     ):
-        openai_client: Final[OpenAI | AsyncOpenAI | None] = self.get_openai_client(
+        openai_client: Optional[Union[OpenAI, AsyncOpenAI]] = self.get_openai_client(
             api_key=api_key,
             api_base=api_base,
             timeout=timeout,
@@ -2094,37 +2109,39 @@ class OpenAIBatchesAPI(BaseLLM):
                 raise ValueError(
                     "OpenAI client is not an instance of AsyncOpenAI. Make sure you passed an AsyncOpenAI client."
                 )
-            return self.acancel_batch(cancel_batch_data=cancel_batch_data, openai_client=openai_client)
+            return self.acancel_batch(  # type: ignore
+                cancel_batch_data=cancel_batch_data, openai_client=openai_client
+            )
 
         # At this point, openai_client is guaranteed to be a sync OpenAI client
         if not isinstance(openai_client, OpenAI):
             raise ValueError("OpenAI client is not an instance of OpenAI. Make sure you passed a sync OpenAI client.")
-        response: Final = openai_client.batches.cancel(**cancel_batch_data)
-        return LiteLLMBatch.model_validate(response.model_dump())
+        response = openai_client.batches.cancel(**cancel_batch_data)
+        return LiteLLMBatch(**response.model_dump())
 
     async def alist_batches(
         self,
         openai_client: AsyncOpenAI,
-        after: str | None = None,
-        limit: int | None = None,
+        after: Optional[str] = None,
+        limit: Optional[int] = None,
     ):
         verbose_logger.debug("listing batches, after= %s, limit= %s", after, limit)
-        response: Final = await openai_client.batches.list(after=after, limit=limit)
+        response = await openai_client.batches.list(after=after, limit=limit)  # type: ignore
         return response
 
     def list_batches(
         self,
         _is_async: bool,
-        api_key: str | None,
-        api_base: str | None,
-        timeout: float | httpx.Timeout,
-        max_retries: int | None,
-        organization: str | None,
-        after: str | None = None,
-        limit: int | None = None,
-        client: OpenAI | None = None,
+        api_key: Optional[str],
+        api_base: Optional[str],
+        timeout: Union[float, httpx.Timeout],
+        max_retries: Optional[int],
+        organization: Optional[str],
+        after: Optional[str] = None,
+        limit: Optional[int] = None,
+        client: Optional[OpenAI] = None,
     ):
-        openai_client: Final[OpenAI | AsyncOpenAI | None] = self.get_openai_client(
+        openai_client: Optional[Union[OpenAI, AsyncOpenAI]] = self.get_openai_client(
             api_key=api_key,
             api_base=api_base,
             timeout=timeout,
@@ -2143,8 +2160,10 @@ class OpenAIBatchesAPI(BaseLLM):
                 raise ValueError(
                     "OpenAI client is not an instance of AsyncOpenAI. Make sure you passed an AsyncOpenAI client."
                 )
-            return self.alist_batches(openai_client=openai_client, after=after, limit=limit)
-        response: Final = openai_client.batches.list(after=after, limit=limit)
+            return self.alist_batches(  # type: ignore
+                openai_client=openai_client, after=after, limit=limit
+            )
+        response = openai_client.batches.list(after=after, limit=limit)  # type: ignore
         return response
 
 
@@ -2154,16 +2173,16 @@ class OpenAIAssistantsAPI(BaseLLM):
 
     def get_openai_client(
         self,
-        api_key: str | None,
-        api_base: str | None,
-        timeout: float | httpx.Timeout,
-        max_retries: int | None,
-        organization: str | None,
-        client: OpenAI | None = None,
+        api_key: Optional[str],
+        api_base: Optional[str],
+        timeout: Union[float, httpx.Timeout],
+        max_retries: Optional[int],
+        organization: Optional[str],
+        client: Optional[OpenAI] = None,
     ) -> OpenAI:
-        received_args: Final[Mapping[str, object]] = locals()
+        received_args = locals()
         if client is None:
-            data: Final = {}
+            data = {}
             for k, v in received_args.items():
                 if k == "self" or k == "client":
                     pass
@@ -2171,7 +2190,7 @@ class OpenAIAssistantsAPI(BaseLLM):
                     data["base_url"] = v
                 elif v is not None:
                     data[k] = v
-            openai_client = OpenAI(**data)
+            openai_client = OpenAI(**data)  # type: ignore
         else:
             openai_client = client
 
@@ -2179,16 +2198,16 @@ class OpenAIAssistantsAPI(BaseLLM):
 
     def async_get_openai_client(
         self,
-        api_key: str | None,
-        api_base: str | None,
-        timeout: float | httpx.Timeout,
-        max_retries: int | None,
-        organization: str | None,
-        client: AsyncOpenAI | None = None,
+        api_key: Optional[str],
+        api_base: Optional[str],
+        timeout: Union[float, httpx.Timeout],
+        max_retries: Optional[int],
+        organization: Optional[str],
+        client: Optional[AsyncOpenAI] = None,
     ) -> AsyncOpenAI:
-        received_args: Final[Mapping[str, object]] = locals()
+        received_args = locals()
         if client is None:
-            data: Final = {}
+            data = {}
             for k, v in received_args.items():
                 if k == "self" or k == "client":
                     pass
@@ -2196,7 +2215,7 @@ class OpenAIAssistantsAPI(BaseLLM):
                     data["base_url"] = v
                 elif v is not None:
                     data[k] = v
-            openai_client = AsyncOpenAI(**data)
+            openai_client = AsyncOpenAI(**data)  # type: ignore
         else:
             openai_client = client
 
@@ -2206,18 +2225,18 @@ class OpenAIAssistantsAPI(BaseLLM):
 
     async def async_get_assistants(
         self,
-        api_key: str | None,
-        api_base: str | None,
-        timeout: float | httpx.Timeout,
-        max_retries: int | None,
-        organization: str | None,
-        client: AsyncOpenAI | None,
-        order: str | None = "desc",
-        limit: int | None = 20,
-        before: str | None = None,
-        after: str | None = None,
+        api_key: Optional[str],
+        api_base: Optional[str],
+        timeout: Union[float, httpx.Timeout],
+        max_retries: Optional[int],
+        organization: Optional[str],
+        client: Optional[AsyncOpenAI],
+        order: Optional[str] = "desc",
+        limit: Optional[int] = 20,
+        before: Optional[str] = None,
+        after: Optional[str] = None,
     ) -> AsyncCursorPage[Assistant]:
-        openai_client: Final = self.async_get_openai_client(
+        openai_client = self.async_get_openai_client(
             api_key=api_key,
             api_base=api_base,
             timeout=timeout,
@@ -2225,7 +2244,7 @@ class OpenAIAssistantsAPI(BaseLLM):
             organization=organization,
             client=client,
         )
-        request_params: Final = {
+        request_params = {
             "order": order,
             "limit": limit,
         }
@@ -2234,7 +2253,7 @@ class OpenAIAssistantsAPI(BaseLLM):
         if after:
             request_params["after"] = after
 
-        response: Final = await openai_client.beta.assistants.list(**request_params)
+        response = await openai_client.beta.assistants.list(**request_params)  # type: ignore
 
         return response
 
@@ -2243,12 +2262,12 @@ class OpenAIAssistantsAPI(BaseLLM):
     @overload
     def get_assistants(
         self, 
-        api_key: str | None,
-        api_base: str | None,
-        timeout: float | httpx.Timeout,
-        max_retries: int | None,
-        organization: str | None,
-        client: AsyncOpenAI | None,
+        api_key: Optional[str],
+        api_base: Optional[str],
+        timeout: Union[float, httpx.Timeout],
+        max_retries: Optional[int],
+        organization: Optional[str],
+        client: Optional[AsyncOpenAI],
         aget_assistants: Literal[True], 
     ) -> Coroutine[None, None, AsyncCursorPage[Assistant]]:
         ...
@@ -2256,13 +2275,13 @@ class OpenAIAssistantsAPI(BaseLLM):
     @overload
     def get_assistants(
         self, 
-        api_key: str | None,
-        api_base: str | None,
-        timeout: float | httpx.Timeout,
-        max_retries: int | None,
-        organization: str | None,
-        client: OpenAI | None,
-        aget_assistants: Literal[False] | None, 
+        api_key: Optional[str],
+        api_base: Optional[str],
+        timeout: Union[float, httpx.Timeout],
+        max_retries: Optional[int],
+        organization: Optional[str],
+        client: Optional[OpenAI],
+        aget_assistants: Optional[Literal[False]], 
     ) -> SyncCursorPage[Assistant]: 
         ...
 
@@ -2270,17 +2289,17 @@ class OpenAIAssistantsAPI(BaseLLM):
 
     def get_assistants(
         self,
-        api_key: str | None,
-        api_base: str | None,
-        timeout: float | httpx.Timeout,
-        max_retries: int | None,
-        organization: str | None,
+        api_key: Optional[str],
+        api_base: Optional[str],
+        timeout: Union[float, httpx.Timeout],
+        max_retries: Optional[int],
+        organization: Optional[str],
         client=None,
         aget_assistants=None,
-        order: str | None = "desc",
-        limit: int | None = 20,
-        before: str | None = None,
-        after: str | None = None,
+        order: Optional[str] = "desc",
+        limit: Optional[int] = 20,
+        before: Optional[str] = None,
+        after: Optional[str] = None,
     ):
         if aget_assistants is not None and aget_assistants is True:
             return self.async_get_assistants(
@@ -2291,7 +2310,7 @@ class OpenAIAssistantsAPI(BaseLLM):
                 organization=organization,
                 client=client,
             )
-        openai_client: Final = self.get_openai_client(
+        openai_client = self.get_openai_client(
             api_key=api_key,
             api_base=api_base,
             timeout=timeout,
@@ -2300,7 +2319,7 @@ class OpenAIAssistantsAPI(BaseLLM):
             client=client,
         )
 
-        request_params: Final = {
+        request_params = {
             "order": order,
             "limit": limit,
         }
@@ -2310,22 +2329,22 @@ class OpenAIAssistantsAPI(BaseLLM):
         if after:
             request_params["after"] = after
 
-        response: Final = openai_client.beta.assistants.list(**request_params)
+        response = openai_client.beta.assistants.list(**request_params)  # type: ignore
 
         return response
 
     # Create Assistant
     async def async_create_assistants(
         self,
-        api_key: str | None,
-        api_base: str | None,
-        timeout: float | httpx.Timeout,
-        max_retries: int | None,
-        organization: str | None,
-        client: AsyncOpenAI | None,
+        api_key: Optional[str],
+        api_base: Optional[str],
+        timeout: Union[float, httpx.Timeout],
+        max_retries: Optional[int],
+        organization: Optional[str],
+        client: Optional[AsyncOpenAI],
         create_assistant_data: dict,
     ) -> Assistant:
-        openai_client: Final = self.async_get_openai_client(
+        openai_client = self.async_get_openai_client(
             api_key=api_key,
             api_base=api_base,
             timeout=timeout,
@@ -2334,17 +2353,17 @@ class OpenAIAssistantsAPI(BaseLLM):
             client=client,
         )
 
-        response: Final = await openai_client.beta.assistants.create(**create_assistant_data)
+        response = await openai_client.beta.assistants.create(**create_assistant_data)
 
         return response
 
     def create_assistants(
         self,
-        api_key: str | None,
-        api_base: str | None,
-        timeout: float | httpx.Timeout,
-        max_retries: int | None,
-        organization: str | None,
+        api_key: Optional[str],
+        api_base: Optional[str],
+        timeout: Union[float, httpx.Timeout],
+        max_retries: Optional[int],
+        organization: Optional[str],
         create_assistant_data: dict,
         client=None,
         async_create_assistants=None,
@@ -2359,7 +2378,7 @@ class OpenAIAssistantsAPI(BaseLLM):
                 client=client,
                 create_assistant_data=create_assistant_data,
             )
-        openai_client: Final = self.get_openai_client(
+        openai_client = self.get_openai_client(
             api_key=api_key,
             api_base=api_base,
             timeout=timeout,
@@ -2368,21 +2387,21 @@ class OpenAIAssistantsAPI(BaseLLM):
             client=client,
         )
 
-        response: Final = openai_client.beta.assistants.create(**create_assistant_data)
+        response = openai_client.beta.assistants.create(**create_assistant_data)
         return response
 
     # Delete Assistant
     async def async_delete_assistant(
         self,
-        api_key: str | None,
-        api_base: str | None,
-        timeout: float | httpx.Timeout,
-        max_retries: int | None,
-        organization: str | None,
-        client: AsyncOpenAI | None,
+        api_key: Optional[str],
+        api_base: Optional[str],
+        timeout: Union[float, httpx.Timeout],
+        max_retries: Optional[int],
+        organization: Optional[str],
+        client: Optional[AsyncOpenAI],
         assistant_id: str,
     ) -> AssistantDeleted:
-        openai_client: Final = self.async_get_openai_client(
+        openai_client = self.async_get_openai_client(
             api_key=api_key,
             api_base=api_base,
             timeout=timeout,
@@ -2391,17 +2410,17 @@ class OpenAIAssistantsAPI(BaseLLM):
             client=client,
         )
 
-        response: Final = await openai_client.beta.assistants.delete(assistant_id=assistant_id)
+        response = await openai_client.beta.assistants.delete(assistant_id=assistant_id)
 
         return response
 
     def delete_assistant(
         self,
-        api_key: str | None,
-        api_base: str | None,
-        timeout: float | httpx.Timeout,
-        max_retries: int | None,
-        organization: str | None,
+        api_key: Optional[str],
+        api_base: Optional[str],
+        timeout: Union[float, httpx.Timeout],
+        max_retries: Optional[int],
+        organization: Optional[str],
         assistant_id: str,
         client=None,
         async_delete_assistants=None,
@@ -2416,7 +2435,7 @@ class OpenAIAssistantsAPI(BaseLLM):
                 client=client,
                 assistant_id=assistant_id,
             )
-        openai_client: Final = self.get_openai_client(
+        openai_client = self.get_openai_client(
             api_key=api_key,
             api_base=api_base,
             timeout=timeout,
@@ -2425,7 +2444,7 @@ class OpenAIAssistantsAPI(BaseLLM):
             client=client,
         )
 
-        response: Final = openai_client.beta.assistants.delete(assistant_id=assistant_id)
+        response = openai_client.beta.assistants.delete(assistant_id=assistant_id)
         return response
 
     ### MESSAGES ###
@@ -2434,14 +2453,14 @@ class OpenAIAssistantsAPI(BaseLLM):
         self,
         thread_id: str,
         message_data: dict,
-        api_key: str | None,
-        api_base: str | None,
-        timeout: float | httpx.Timeout,
-        max_retries: int | None,
-        organization: str | None,
-        client: AsyncOpenAI | None = None,
+        api_key: Optional[str],
+        api_base: Optional[str],
+        timeout: Union[float, httpx.Timeout],
+        max_retries: Optional[int],
+        organization: Optional[str],
+        client: Optional[AsyncOpenAI] = None,
     ) -> OpenAIMessage:
-        openai_client: Final = self.async_get_openai_client(
+        openai_client = self.async_get_openai_client(
             api_key=api_key,
             api_base=api_base,
             timeout=timeout,
@@ -2450,17 +2469,17 @@ class OpenAIAssistantsAPI(BaseLLM):
             client=client,
         )
 
-        thread_message: Final[OpenAIMessage] = await openai_client.beta.threads.messages.create(
+        thread_message: OpenAIMessage = await openai_client.beta.threads.messages.create(  # type: ignore
             thread_id,
-            **message_data,
+            **message_data,  # type: ignore
         )
 
-        response_obj: OpenAIMessage | None = None
+        response_obj: Optional[OpenAIMessage] = None
         if getattr(thread_message, "status", None) is None:
             thread_message.status = "completed"
-            response_obj = OpenAIMessage.model_validate(thread_message.dict())
+            response_obj = OpenAIMessage(**thread_message.dict())
         else:
-            response_obj = OpenAIMessage.model_validate(thread_message.dict())
+            response_obj = OpenAIMessage(**thread_message.dict())
         return response_obj
 
     # fmt: off
@@ -2470,12 +2489,12 @@ class OpenAIAssistantsAPI(BaseLLM):
         self, 
         thread_id: str,
         message_data: dict,
-        api_key: str | None,
-        api_base: str | None,
-        timeout: float | httpx.Timeout,
-        max_retries: int | None,
-        organization: str | None,
-        client: AsyncOpenAI | None,
+        api_key: Optional[str],
+        api_base: Optional[str],
+        timeout: Union[float, httpx.Timeout],
+        max_retries: Optional[int],
+        organization: Optional[str],
+        client: Optional[AsyncOpenAI],
         a_add_message: Literal[True], 
     ) -> Coroutine[None, None, OpenAIMessage]:
         ...
@@ -2485,13 +2504,13 @@ class OpenAIAssistantsAPI(BaseLLM):
         self, 
         thread_id: str,
         message_data: dict,
-        api_key: str | None,
-        api_base: str | None,
-        timeout: float | httpx.Timeout,
-        max_retries: int | None,
-        organization: str | None,
-        client: OpenAI | None,
-        a_add_message: Literal[False] | None, 
+        api_key: Optional[str],
+        api_base: Optional[str],
+        timeout: Union[float, httpx.Timeout],
+        max_retries: Optional[int],
+        organization: Optional[str],
+        client: Optional[OpenAI],
+        a_add_message: Optional[Literal[False]], 
     ) -> OpenAIMessage: 
         ...
 
@@ -2501,13 +2520,13 @@ class OpenAIAssistantsAPI(BaseLLM):
         self,
         thread_id: str,
         message_data: dict,
-        api_key: str | None,
-        api_base: str | None,
-        timeout: float | httpx.Timeout,
-        max_retries: int | None,
-        organization: str | None,
+        api_key: Optional[str],
+        api_base: Optional[str],
+        timeout: Union[float, httpx.Timeout],
+        max_retries: Optional[int],
+        organization: Optional[str],
         client=None,
-        a_add_message: bool | None = None,
+        a_add_message: Optional[bool] = None,
     ):
         if a_add_message is not None and a_add_message is True:
             return self.a_add_message(
@@ -2520,7 +2539,7 @@ class OpenAIAssistantsAPI(BaseLLM):
                 organization=organization,
                 client=client,
             )
-        openai_client: Final = self.get_openai_client(
+        openai_client = self.get_openai_client(
             api_key=api_key,
             api_base=api_base,
             timeout=timeout,
@@ -2529,30 +2548,30 @@ class OpenAIAssistantsAPI(BaseLLM):
             client=client,
         )
 
-        thread_message: Final[OpenAIMessage] = openai_client.beta.threads.messages.create(
+        thread_message: OpenAIMessage = openai_client.beta.threads.messages.create(  # type: ignore
             thread_id,
-            **message_data,
+            **message_data,  # type: ignore
         )
 
-        response_obj: OpenAIMessage | None = None
+        response_obj: Optional[OpenAIMessage] = None
         if getattr(thread_message, "status", None) is None:
             thread_message.status = "completed"
-            response_obj = OpenAIMessage.model_validate(thread_message.dict())
+            response_obj = OpenAIMessage(**thread_message.dict())
         else:
-            response_obj = OpenAIMessage.model_validate(thread_message.dict())
+            response_obj = OpenAIMessage(**thread_message.dict())
         return response_obj
 
     async def async_get_messages(
         self,
         thread_id: str,
-        api_key: str | None,
-        api_base: str | None,
-        timeout: float | httpx.Timeout,
-        max_retries: int | None,
-        organization: str | None,
-        client: AsyncOpenAI | None = None,
+        api_key: Optional[str],
+        api_base: Optional[str],
+        timeout: Union[float, httpx.Timeout],
+        max_retries: Optional[int],
+        organization: Optional[str],
+        client: Optional[AsyncOpenAI] = None,
     ) -> AsyncCursorPage[OpenAIMessage]:
-        openai_client: Final = self.async_get_openai_client(
+        openai_client = self.async_get_openai_client(
             api_key=api_key,
             api_base=api_base,
             timeout=timeout,
@@ -2561,7 +2580,7 @@ class OpenAIAssistantsAPI(BaseLLM):
             client=client,
         )
 
-        response: Final = await openai_client.beta.threads.messages.list(thread_id=thread_id)
+        response = await openai_client.beta.threads.messages.list(thread_id=thread_id)
 
         return response
 
@@ -2571,12 +2590,12 @@ class OpenAIAssistantsAPI(BaseLLM):
     def get_messages(
         self, 
         thread_id: str,
-        api_key: str | None,
-        api_base: str | None,
-        timeout: float | httpx.Timeout,
-        max_retries: int | None,
-        organization: str | None,
-        client: AsyncOpenAI | None,
+        api_key: Optional[str],
+        api_base: Optional[str],
+        timeout: Union[float, httpx.Timeout],
+        max_retries: Optional[int],
+        organization: Optional[str],
+        client: Optional[AsyncOpenAI],
         aget_messages: Literal[True], 
     ) -> Coroutine[None, None, AsyncCursorPage[OpenAIMessage]]:
         ...
@@ -2585,13 +2604,13 @@ class OpenAIAssistantsAPI(BaseLLM):
     def get_messages(
         self, 
         thread_id: str,
-        api_key: str | None,
-        api_base: str | None,
-        timeout: float | httpx.Timeout,
-        max_retries: int | None,
-        organization: str | None,
-        client: OpenAI | None,
-        aget_messages: Literal[False] | None, 
+        api_key: Optional[str],
+        api_base: Optional[str],
+        timeout: Union[float, httpx.Timeout],
+        max_retries: Optional[int],
+        organization: Optional[str],
+        client: Optional[OpenAI],
+        aget_messages: Optional[Literal[False]], 
     ) -> SyncCursorPage[OpenAIMessage]: 
         ...
 
@@ -2600,11 +2619,11 @@ class OpenAIAssistantsAPI(BaseLLM):
     def get_messages(
         self,
         thread_id: str,
-        api_key: str | None,
-        api_base: str | None,
-        timeout: float | httpx.Timeout,
-        max_retries: int | None,
-        organization: str | None,
+        api_key: Optional[str],
+        api_base: Optional[str],
+        timeout: Union[float, httpx.Timeout],
+        max_retries: Optional[int],
+        organization: Optional[str],
         client=None,
         aget_messages=None,
     ):
@@ -2618,7 +2637,7 @@ class OpenAIAssistantsAPI(BaseLLM):
                 organization=organization,
                 client=client,
             )
-        openai_client: Final = self.get_openai_client(
+        openai_client = self.get_openai_client(
             api_key=api_key,
             api_base=api_base,
             timeout=timeout,
@@ -2627,7 +2646,7 @@ class OpenAIAssistantsAPI(BaseLLM):
             client=client,
         )
 
-        response: Final = openai_client.beta.threads.messages.list(thread_id=thread_id)
+        response = openai_client.beta.threads.messages.list(thread_id=thread_id)
 
         return response
 
@@ -2635,16 +2654,16 @@ class OpenAIAssistantsAPI(BaseLLM):
 
     async def async_create_thread(
         self,
-        metadata: dict | None,
-        api_key: str | None,
-        api_base: str | None,
-        timeout: float | httpx.Timeout,
-        max_retries: int | None,
-        organization: str | None,
-        client: AsyncOpenAI | None,
-        messages: Iterable[OpenAICreateThreadParamsMessage] | None,
+        metadata: Optional[dict],
+        api_key: Optional[str],
+        api_base: Optional[str],
+        timeout: Union[float, httpx.Timeout],
+        max_retries: Optional[int],
+        organization: Optional[str],
+        client: Optional[AsyncOpenAI],
+        messages: Optional[Iterable[OpenAICreateThreadParamsMessage]],
     ) -> Thread:
-        openai_client: Final = self.async_get_openai_client(
+        openai_client = self.async_get_openai_client(
             api_key=api_key,
             api_base=api_base,
             timeout=timeout,
@@ -2653,13 +2672,13 @@ class OpenAIAssistantsAPI(BaseLLM):
             client=client,
         )
 
-        data: Final = {}
+        data = {}
         if messages is not None:
-            data["messages"] = messages
+            data["messages"] = messages  # type: ignore
         if metadata is not None:
-            data["metadata"] = metadata
+            data["metadata"] = metadata  # type: ignore
 
-        message_thread: Final = await openai_client.beta.threads.create(**data)
+        message_thread = await openai_client.beta.threads.create(**data)  # type: ignore
 
         return Thread(**message_thread.dict())
 
@@ -2668,14 +2687,14 @@ class OpenAIAssistantsAPI(BaseLLM):
     @overload
     def create_thread(
         self, 
-        metadata: dict | None,
-        api_key: str | None,
-        api_base: str | None,
-        timeout: float | httpx.Timeout,
-        max_retries: int | None,
-        organization: str | None,
-        messages: Iterable[OpenAICreateThreadParamsMessage] | None,
-        client: AsyncOpenAI | None,
+        metadata: Optional[dict],
+        api_key: Optional[str],
+        api_base: Optional[str],
+        timeout: Union[float, httpx.Timeout],
+        max_retries: Optional[int],
+        organization: Optional[str],
+        messages: Optional[Iterable[OpenAICreateThreadParamsMessage]],
+        client: Optional[AsyncOpenAI],
         acreate_thread: Literal[True], 
     ) -> Coroutine[None, None, Thread]:
         ...
@@ -2683,15 +2702,15 @@ class OpenAIAssistantsAPI(BaseLLM):
     @overload
     def create_thread(
         self, 
-        metadata: dict | None,
-        api_key: str | None,
-        api_base: str | None,
-        timeout: float | httpx.Timeout,
-        max_retries: int | None,
-        organization: str | None,
-        messages: Iterable[OpenAICreateThreadParamsMessage] | None,
-        client: OpenAI | None,
-        acreate_thread: Literal[False] | None, 
+        metadata: Optional[dict],
+        api_key: Optional[str],
+        api_base: Optional[str],
+        timeout: Union[float, httpx.Timeout],
+        max_retries: Optional[int],
+        organization: Optional[str],
+        messages: Optional[Iterable[OpenAICreateThreadParamsMessage]],
+        client: Optional[OpenAI],
+        acreate_thread: Optional[Literal[False]], 
     ) -> Thread: 
         ...
 
@@ -2699,13 +2718,13 @@ class OpenAIAssistantsAPI(BaseLLM):
 
     def create_thread(
         self,
-        metadata: dict | None,
-        api_key: str | None,
-        api_base: str | None,
-        timeout: float | httpx.Timeout,
-        max_retries: int | None,
-        organization: str | None,
-        messages: Iterable[OpenAICreateThreadParamsMessage] | None,
+        metadata: Optional[dict],
+        api_key: Optional[str],
+        api_base: Optional[str],
+        timeout: Union[float, httpx.Timeout],
+        max_retries: Optional[int],
+        organization: Optional[str],
+        messages: Optional[Iterable[OpenAICreateThreadParamsMessage]],
         client=None,
         acreate_thread=None,
     ):
@@ -2730,7 +2749,7 @@ class OpenAIAssistantsAPI(BaseLLM):
                 client=client,
                 messages=messages,
             )
-        openai_client: Final = self.get_openai_client(
+        openai_client = self.get_openai_client(
             api_key=api_key,
             api_base=api_base,
             timeout=timeout,
@@ -2739,27 +2758,27 @@ class OpenAIAssistantsAPI(BaseLLM):
             client=client,
         )
 
-        data: Final = {}
+        data = {}
         if messages is not None:
-            data["messages"] = messages
+            data["messages"] = messages  # type: ignore
         if metadata is not None:
-            data["metadata"] = metadata
+            data["metadata"] = metadata  # type: ignore
 
-        message_thread: Final = openai_client.beta.threads.create(**data)
+        message_thread = openai_client.beta.threads.create(**data)  # type: ignore
 
         return Thread(**message_thread.dict())
 
     async def async_get_thread(
         self,
         thread_id: str,
-        api_key: str | None,
-        api_base: str | None,
-        timeout: float | httpx.Timeout,
-        max_retries: int | None,
-        organization: str | None,
-        client: AsyncOpenAI | None,
+        api_key: Optional[str],
+        api_base: Optional[str],
+        timeout: Union[float, httpx.Timeout],
+        max_retries: Optional[int],
+        organization: Optional[str],
+        client: Optional[AsyncOpenAI],
     ) -> Thread:
-        openai_client: Final = self.async_get_openai_client(
+        openai_client = self.async_get_openai_client(
             api_key=api_key,
             api_base=api_base,
             timeout=timeout,
@@ -2768,7 +2787,7 @@ class OpenAIAssistantsAPI(BaseLLM):
             client=client,
         )
 
-        response: Final = await openai_client.beta.threads.retrieve(thread_id=thread_id)
+        response = await openai_client.beta.threads.retrieve(thread_id=thread_id)
 
         return Thread(**response.dict())
 
@@ -2778,12 +2797,12 @@ class OpenAIAssistantsAPI(BaseLLM):
     def get_thread(
         self, 
         thread_id: str,
-        api_key: str | None,
-        api_base: str | None,
-        timeout: float | httpx.Timeout,
-        max_retries: int | None,
-        organization: str | None,
-        client: AsyncOpenAI | None,
+        api_key: Optional[str],
+        api_base: Optional[str],
+        timeout: Union[float, httpx.Timeout],
+        max_retries: Optional[int],
+        organization: Optional[str],
+        client: Optional[AsyncOpenAI],
         aget_thread: Literal[True], 
     ) -> Coroutine[None, None, Thread]:
         ...
@@ -2792,13 +2811,13 @@ class OpenAIAssistantsAPI(BaseLLM):
     def get_thread(
         self, 
         thread_id: str,
-        api_key: str | None,
-        api_base: str | None,
-        timeout: float | httpx.Timeout,
-        max_retries: int | None,
-        organization: str | None,
-        client: OpenAI | None,
-        aget_thread: Literal[False] | None, 
+        api_key: Optional[str],
+        api_base: Optional[str],
+        timeout: Union[float, httpx.Timeout],
+        max_retries: Optional[int],
+        organization: Optional[str],
+        client: Optional[OpenAI],
+        aget_thread: Optional[Literal[False]], 
     ) -> Thread: 
         ...
 
@@ -2807,11 +2826,11 @@ class OpenAIAssistantsAPI(BaseLLM):
     def get_thread(
         self,
         thread_id: str,
-        api_key: str | None,
-        api_base: str | None,
-        timeout: float | httpx.Timeout,
-        max_retries: int | None,
-        organization: str | None,
+        api_key: Optional[str],
+        api_base: Optional[str],
+        timeout: Union[float, httpx.Timeout],
+        max_retries: Optional[int],
+        organization: Optional[str],
         client=None,
         aget_thread=None,
     ):
@@ -2825,7 +2844,7 @@ class OpenAIAssistantsAPI(BaseLLM):
                 organization=organization,
                 client=client,
             )
-        openai_client: Final = self.get_openai_client(
+        openai_client = self.get_openai_client(
             api_key=api_key,
             api_base=api_base,
             timeout=timeout,
@@ -2834,7 +2853,7 @@ class OpenAIAssistantsAPI(BaseLLM):
             client=client,
         )
 
-        response: Final = openai_client.beta.threads.retrieve(thread_id=thread_id)
+        response = openai_client.beta.threads.retrieve(thread_id=thread_id)
 
         return Thread(**response.dict())
 
@@ -2847,20 +2866,20 @@ class OpenAIAssistantsAPI(BaseLLM):
         self,
         thread_id: str,
         assistant_id: str,
-        additional_instructions: str | None,
-        instructions: str | None,
-        metadata: dict[str, str] | None,
-        model: str | None,
-        stream: bool | None,
-        tools: Iterable[AssistantToolParam] | None,
-        api_key: str | None,
-        api_base: str | None,
-        timeout: float | httpx.Timeout,
-        max_retries: int | None,
-        organization: str | None,
-        client: AsyncOpenAI | None,
+        additional_instructions: Optional[str],
+        instructions: Optional[str],
+        metadata: Optional[Dict],
+        model: Optional[str],
+        stream: Optional[bool],
+        tools: Optional[Iterable[AssistantToolParam]],
+        api_key: Optional[str],
+        api_base: Optional[str],
+        timeout: Union[float, httpx.Timeout],
+        max_retries: Optional[int],
+        organization: Optional[str],
+        client: Optional[AsyncOpenAI],
     ) -> Run:
-        openai_client: Final = self.async_get_openai_client(
+        openai_client = self.async_get_openai_client(
             api_key=api_key,
             api_base=api_base,
             timeout=timeout,
@@ -2869,7 +2888,7 @@ class OpenAIAssistantsAPI(BaseLLM):
             client=client,
         )
 
-        response: Final = await openai_client.beta.threads.runs.create_and_poll(
+        response = await openai_client.beta.threads.runs.create_and_poll(  # type: ignore
             thread_id=thread_id,
             assistant_id=assistant_id,
             additional_instructions=additional_instructions,
@@ -2886,14 +2905,14 @@ class OpenAIAssistantsAPI(BaseLLM):
         client: AsyncOpenAI,
         thread_id: str,
         assistant_id: str,
-        additional_instructions: str | None,
-        instructions: str | None,
-        metadata: dict | None,
-        model: str | None,
-        tools: Iterable[AssistantToolParam] | None,
-        event_handler: AssistantEventHandler | None,
+        additional_instructions: Optional[str],
+        instructions: Optional[str],
+        metadata: Optional[Dict],
+        model: Optional[str],
+        tools: Optional[Iterable[AssistantToolParam]],
+        event_handler: Optional[AssistantEventHandler],
     ) -> AsyncAssistantStreamManager[AsyncAssistantEventHandler]:
-        data: Final[dict[str, Any]] = {
+        data: Dict[str, Any] = {
             "thread_id": thread_id,
             "assistant_id": assistant_id,
             "additional_instructions": additional_instructions,
@@ -2904,41 +2923,32 @@ class OpenAIAssistantsAPI(BaseLLM):
         }
         if event_handler is not None:
             data["event_handler"] = event_handler
-        return client.beta.threads.runs.stream(**data)
+        return client.beta.threads.runs.stream(**data)  # type: ignore
 
     def run_thread_stream(
         self,
         client: OpenAI,
         thread_id: str,
         assistant_id: str,
-        additional_instructions: str | None,
-        instructions: str | None,
-        metadata: dict[str, str] | None,
-        model: str | None,
-        tools: Iterable[AssistantToolParam] | None,
-        event_handler: AssistantEventHandler | None,
+        additional_instructions: Optional[str],
+        instructions: Optional[str],
+        metadata: Optional[Dict],
+        model: Optional[str],
+        tools: Optional[Iterable[AssistantToolParam]],
+        event_handler: Optional[AssistantEventHandler],
     ) -> AssistantStreamManager[AssistantEventHandler]:
-        runs_stream: Final = client.beta.threads.runs.stream
+        data: Dict[str, Any] = {
+            "thread_id": thread_id,
+            "assistant_id": assistant_id,
+            "additional_instructions": additional_instructions,
+            "instructions": instructions,
+            "metadata": metadata,
+            "model": model,
+            "tools": tools,
+        }
         if event_handler is not None:
-            return runs_stream(
-                thread_id=thread_id,
-                assistant_id=assistant_id,
-                additional_instructions=additional_instructions,
-                instructions=instructions,
-                metadata=metadata,
-                model=model,
-                tools=tools,
-                event_handler=event_handler,
-            )
-        return runs_stream(
-            thread_id=thread_id,
-            assistant_id=assistant_id,
-            additional_instructions=additional_instructions,
-            instructions=instructions,
-            metadata=metadata,
-            model=model,
-            tools=tools,
-        )
+            data["event_handler"] = event_handler
+        return client.beta.threads.runs.stream(**data)  # type: ignore
 
     # fmt: off
 
@@ -2947,20 +2957,20 @@ class OpenAIAssistantsAPI(BaseLLM):
         self, 
         thread_id: str,
         assistant_id: str,
-        additional_instructions: str | None,
-        instructions: str | None,
-        metadata: dict | None,
-        model: str | None,
-        stream: bool | None,
-        tools: Iterable[AssistantToolParam] | None,
-        api_key: str | None,
-        api_base: str | None,
-        timeout: float | httpx.Timeout,
-        max_retries: int | None,
-        organization: str | None,
+        additional_instructions: Optional[str],
+        instructions: Optional[str],
+        metadata: Optional[Dict],
+        model: Optional[str],
+        stream: Optional[bool],
+        tools: Optional[Iterable[AssistantToolParam]],
+        api_key: Optional[str],
+        api_base: Optional[str],
+        timeout: Union[float, httpx.Timeout],
+        max_retries: Optional[int],
+        organization: Optional[str],
         client,
         arun_thread: Literal[True], 
-        event_handler: AssistantEventHandler | None,
+        event_handler: Optional[AssistantEventHandler],
     ) -> Coroutine[None, None, Run]:
         ...
 
@@ -2969,20 +2979,20 @@ class OpenAIAssistantsAPI(BaseLLM):
         self, 
         thread_id: str,
         assistant_id: str,
-        additional_instructions: str | None,
-        instructions: str | None,
-        metadata: dict | None,
-        model: str | None,
-        stream: bool | None,
-        tools: Iterable[AssistantToolParam] | None,
-        api_key: str | None,
-        api_base: str | None,
-        timeout: float | httpx.Timeout,
-        max_retries: int | None,
-        organization: str | None,
+        additional_instructions: Optional[str],
+        instructions: Optional[str],
+        metadata: Optional[Dict],
+        model: Optional[str],
+        stream: Optional[bool],
+        tools: Optional[Iterable[AssistantToolParam]],
+        api_key: Optional[str],
+        api_base: Optional[str],
+        timeout: Union[float, httpx.Timeout],
+        max_retries: Optional[int],
+        organization: Optional[str],
         client,
-        arun_thread: Literal[False] | None, 
-        event_handler: AssistantEventHandler | None,
+        arun_thread: Optional[Literal[False]], 
+        event_handler: Optional[AssistantEventHandler],
     ) -> Run: 
         ...
 
@@ -2992,24 +3002,24 @@ class OpenAIAssistantsAPI(BaseLLM):
         self,
         thread_id: str,
         assistant_id: str,
-        additional_instructions: str | None,
-        instructions: str | None,
-        metadata: dict[str, str] | None,
-        model: str | None,
-        stream: bool | None,
-        tools: Iterable[AssistantToolParam] | None,
-        api_key: str | None,
-        api_base: str | None,
-        timeout: float | httpx.Timeout,
-        max_retries: int | None,
-        organization: str | None,
+        additional_instructions: Optional[str],
+        instructions: Optional[str],
+        metadata: Optional[Dict],
+        model: Optional[str],
+        stream: Optional[bool],
+        tools: Optional[Iterable[AssistantToolParam]],
+        api_key: Optional[str],
+        api_base: Optional[str],
+        timeout: Union[float, httpx.Timeout],
+        max_retries: Optional[int],
+        organization: Optional[str],
         client=None,
         arun_thread=None,
-        event_handler: AssistantEventHandler | None = None,
+        event_handler: Optional[AssistantEventHandler] = None,
     ):
         if arun_thread is not None and arun_thread is True:
             if stream is not None and stream is True:
-                _client: Final = self.async_get_openai_client(
+                _client = self.async_get_openai_client(
                     api_key=api_key,
                     api_base=api_base,
                     timeout=timeout,
@@ -3044,7 +3054,7 @@ class OpenAIAssistantsAPI(BaseLLM):
                 organization=organization,
                 client=client,
             )
-        openai_client: Final = self.get_openai_client(
+        openai_client = self.get_openai_client(
             api_key=api_key,
             api_base=api_base,
             timeout=timeout,
@@ -3066,7 +3076,7 @@ class OpenAIAssistantsAPI(BaseLLM):
                 event_handler=event_handler,
             )
 
-        response: Final = openai_client.beta.threads.runs.create_and_poll(
+        response = openai_client.beta.threads.runs.create_and_poll(  # type: ignore
             thread_id=thread_id,
             assistant_id=assistant_id,
             additional_instructions=additional_instructions,

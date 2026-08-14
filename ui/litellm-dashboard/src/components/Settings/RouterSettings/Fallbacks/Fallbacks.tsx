@@ -1,5 +1,5 @@
 import { useModelCostMap } from "@/app/(dashboard)/hooks/models/useModelCostMap";
-import { ArrowRightIcon, PencilAltIcon, PlayIcon, TrashIcon } from "@heroicons/react/outline";
+import { ArrowRightIcon, PlayIcon, TrashIcon } from "@heroicons/react/outline";
 import { Icon, Table, TableBody, TableCell, TableHead, TableHeaderCell, TableRow } from "@tremor/react";
 import { Tooltip, Typography } from "antd";
 import openai from "openai";
@@ -10,7 +10,6 @@ import NotificationsManager from "../../../molecules/notifications_manager";
 import { getCallbacksCall, setCallbacksCall } from "../../../networking";
 import { isProxyAdminRole } from "@/utils/roles";
 import AddFallbacks from "./AddFallbacks";
-import EditFallbacks from "./EditFallbacks";
 
 type FallbackEntry = { [modelName: string]: string[] };
 type Fallbacks = FallbackEntry[];
@@ -120,7 +119,6 @@ const Fallbacks: React.FC<FallbacksProps> = ({ accessToken, userRole, userID }) 
   const [isDeleting, setIsDeleting] = useState(false);
   const [fallbackToDelete, setFallbackToDelete] = useState<FallbackEntry | null>(null);
   const [isDeleteModalOpen, setIsDeleteModalOpen] = useState(false);
-  const [fallbackToEdit, setFallbackToEdit] = useState<FallbackEntry | null>(null);
 
   const { data: modelCostMapData } = useModelCostMap();
   const getProviderFromModel = (model: string): string => {
@@ -146,14 +144,6 @@ const Fallbacks: React.FC<FallbacksProps> = ({ accessToken, userRole, userID }) 
   const handleDeleteClick = (fallbackEntry: FallbackEntry) => {
     setFallbackToDelete(fallbackEntry);
     setIsDeleteModalOpen(true);
-  };
-
-  const handleEditClick = (fallbackEntry: FallbackEntry) => {
-    setFallbackToEdit(fallbackEntry);
-  };
-
-  const handleEditClose = () => {
-    setFallbackToEdit(null);
   };
 
   const handleDeleteConfirm = async () => {
@@ -291,18 +281,6 @@ const Fallbacks: React.FC<FallbacksProps> = ({ accessToken, userRole, userID }) 
                             className="cursor-pointer hover:text-blue-600"
                           />
                         </Tooltip>
-                        <Tooltip title="Edit fallback">
-                          <span
-                            data-testid="edit-fallback-button"
-                            role="button"
-                            tabIndex={0}
-                            onClick={() => handleEditClick(item)}
-                            onKeyDown={(e) => e.key === "Enter" && handleEditClick(item)}
-                            className="cursor-pointer inline-flex"
-                          >
-                            <Icon icon={PencilAltIcon} size="sm" className="hover:text-blue-600" />
-                          </span>
-                        </Tooltip>
                         <Tooltip title="Delete fallback">
                           <span
                             data-testid="delete-fallback-button"
@@ -323,16 +301,6 @@ const Fallbacks: React.FC<FallbacksProps> = ({ accessToken, userRole, userID }) 
             )}
           </TableBody>
         </Table>
-      )}
-      {canModify && fallbackToEdit && (
-        <EditFallbacks
-          key={Object.keys(fallbackToEdit)[0]}
-          accessToken={accessToken || ""}
-          fallbackEntry={fallbackToEdit}
-          value={routerSettings.fallbacks || []}
-          onChange={handleFallbacksChange}
-          onClose={handleEditClose}
-        />
       )}
       <DeleteResourceModal
         isOpen={isDeleteModalOpen}

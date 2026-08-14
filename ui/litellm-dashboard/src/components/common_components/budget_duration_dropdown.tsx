@@ -5,10 +5,9 @@ const { Option } = Select;
 
 interface BudgetDurationDropdownProps {
   value?: string | null;
-  onChange?: (value: string | undefined) => void;
+  onChange?: (value: string) => void;
   className?: string;
   style?: React.CSSProperties;
-  placeholder?: string;
 }
 
 const BudgetDurationDropdown: React.FC<BudgetDurationDropdownProps> = ({
@@ -16,7 +15,6 @@ const BudgetDurationDropdown: React.FC<BudgetDurationDropdownProps> = ({
   onChange,
   className = "",
   style = {},
-  placeholder = "n/a",
 }) => {
   return (
     <Select
@@ -24,7 +22,7 @@ const BudgetDurationDropdown: React.FC<BudgetDurationDropdownProps> = ({
       value={value || undefined}
       onChange={onChange}
       className={className}
-      placeholder={placeholder}
+      placeholder="n/a"
       allowClear
     >
       <Option value="1h">hourly</Option>

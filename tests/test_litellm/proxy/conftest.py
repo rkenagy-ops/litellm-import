@@ -13,7 +13,6 @@ from typing import Dict, Optional
 import pytest
 import yaml
 from fastapi.testclient import TestClient
-from prisma.errors import ClientNotConnectedError
 
 _PROXY_MODULE_GLOBALS_TO_ISOLATE = (
     "master_key",
@@ -21,7 +20,7 @@ _PROXY_MODULE_GLOBALS_TO_ISOLATE = (
 )
 
 
-class StubClientNotConnectedError(ClientNotConnectedError):
+class StubClientNotConnectedError(Exception):
     pass
 
 
@@ -34,7 +33,10 @@ class DisconnectedPrisma:
 
     @property
     def _engine(self) -> None:
-        raise StubClientNotConnectedError()
+        raise StubClientNotConnectedError(
+            "Client is not connected to the query engine, you must call `connect()` "
+            "before attempting to query data."
+        )
 
 
 @pytest.fixture

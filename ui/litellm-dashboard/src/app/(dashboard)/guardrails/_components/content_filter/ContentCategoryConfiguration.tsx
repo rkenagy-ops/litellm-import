@@ -1,9 +1,7 @@
 import React from "react";
-import { Card, Typography, Select, Tag, Collapse, Button } from "antd";
+import { Card, Typography, Select, Table, Tag, Collapse, Button } from "antd";
 import { DeleteOutlined, PlusOutlined, FileTextOutlined } from "@ant-design/icons";
-import type { ColumnDef } from "@tanstack/react-table";
 import { getCategoryYaml } from "@/components/networking";
-import { DataTable } from "@/components/shared/DataTable";
 
 const { Title, Text } = Typography;
 const { Option } = Select;
@@ -162,15 +160,16 @@ const ContentCategoryConfiguration: React.FC<ContentCategoryConfigurationProps> 
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [selectedCategoryName, accessToken]);
 
-  const columns: ColumnDef<SelectedCategory>[] = [
+  const columns = [
     {
-      header: "Category",
-      accessorKey: "display_name",
-      cell: ({ row }) => {
-        const category = availableCategories.find((c) => c.name === row.original.category);
+      title: "Category",
+      dataIndex: "display_name",
+      key: "display_name",
+      render: (text: string, record: SelectedCategory) => {
+        const category = availableCategories.find((c) => c.name === record.category);
         return (
           <div>
-            <div style={{ fontWeight: 500 }}>{row.original.display_name}</div>
+            <div style={{ fontWeight: 500 }}>{text}</div>
             {category?.description && (
               <div style={{ fontSize: "12px", color: "#888", marginTop: "4px" }}>{category.description}</div>
             )}
@@ -179,13 +178,14 @@ const ContentCategoryConfiguration: React.FC<ContentCategoryConfigurationProps> 
       },
     },
     {
-      header: "Action",
-      accessorKey: "action",
-      size: 150,
-      cell: ({ row }) => (
+      title: "Action",
+      dataIndex: "action",
+      key: "action",
+      width: 150,
+      render: (action: string, record: SelectedCategory) => (
         <Select
-          value={row.original.action}
-          onChange={(value) => onCategoryUpdate(row.original.id, "action", value)}
+          value={action}
+          onChange={(value) => onCategoryUpdate(record.id, "action", value)}
           style={{ width: "100%" }}
         >
           <Option value="BLOCK">
@@ -198,13 +198,14 @@ const ContentCategoryConfiguration: React.FC<ContentCategoryConfigurationProps> 
       ),
     },
     {
-      header: "Severity Threshold",
-      accessorKey: "severity_threshold",
-      size: 180,
-      cell: ({ row }) => (
+      title: "Severity Threshold",
+      dataIndex: "severity_threshold",
+      key: "severity_threshold",
+      width: 180,
+      render: (threshold: string, record: SelectedCategory) => (
         <Select
-          value={row.original.severity_threshold}
-          onChange={(value) => onCategoryUpdate(row.original.id, "severity_threshold", value)}
+          value={threshold}
+          onChange={(value) => onCategoryUpdate(record.id, "severity_threshold", value)}
           style={{ width: "100%" }}
         >
           <Option value="low">Low</Option>
@@ -214,11 +215,11 @@ const ContentCategoryConfiguration: React.FC<ContentCategoryConfigurationProps> 
       ),
     },
     {
-      header: "",
-      id: "actions",
-      size: 80,
-      cell: ({ row }) => (
-        <Button icon={<DeleteOutlined />} onClick={() => onCategoryRemove(row.original.id)} size="small">
+      title: "",
+      key: "actions",
+      width: 80,
+      render: (_: any, record: SelectedCategory) => (
+        <Button icon={<DeleteOutlined />} onClick={() => onCategoryRemove(record.id)} size="small">
           Remove
         </Button>
       ),
@@ -321,7 +322,7 @@ const ContentCategoryConfiguration: React.FC<ContentCategoryConfigurationProps> 
 
       {selectedCategories.length > 0 ? (
         <>
-          <DataTable data={selectedCategories} columns={columns} getRowId={(row) => row.id} size="compact" />
+          <Table dataSource={selectedCategories} columns={columns} pagination={false} size="small" rowKey="id" />
           <div style={{ marginTop: 16 }}>
             <Collapse
               activeKey={expandedYamlCategories}
