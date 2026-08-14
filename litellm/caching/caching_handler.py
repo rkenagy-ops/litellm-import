@@ -19,6 +19,7 @@ import datetime
 import inspect
 import time
 from collections.abc import AsyncGenerator, Callable, Generator
+from functools import lru_cache
 from typing import TYPE_CHECKING, Any, Final, Optional
 
 from pydantic import BaseModel
@@ -1002,6 +1003,9 @@ class LLMCachingHandler:
         Sync internal method to add the result to the cache
         """
 
+        if litellm.cache is None:
+            return
+
         new_kwargs: Final = kwargs.copy()
         new_kwargs.update(
             convert_args_to_kwargs(
@@ -1009,8 +1013,6 @@ class LLMCachingHandler:
                 args,
             )
         )
-        if litellm.cache is None:
-            return
 
         if self._should_store_result_in_cache(original_function=self.original_function, kwargs=new_kwargs):
             litellm.cache.add_cache(result, **new_kwargs)
@@ -1164,22 +1166,16 @@ class LLMCachingHandler:
         )
 
 
+@lru_cache(maxsize=1024)
+def _positional_param_names(original_function: Callable) -> tuple[str, ...]:
+    return tuple(inspect.signature(original_function).parameters)
+
+
 def convert_args_to_kwargs(
     original_function: Callable,
     args: tuple[Any, ...] | None = None,
 ) -> dict[str, Any]:
-    # Get the signature of the original function
-    signature: Final = inspect.signature(original_function)
+    if not args:
+        return {}
 
-    # Get parameter names in the order they appear in the original function
-    param_names: Final = list(signature.parameters.keys())
-
-    # Create a mapping of positional arguments to parameter names
-    args_to_kwargs: Final = {}
-    if args:
-        for index, arg in enumerate(args):
-            if index < len(param_names):
-                param_name = param_names[index]
-                args_to_kwargs[param_name] = arg
-
-    return args_to_kwargs
+    return dict(zip(_positional_param_names(original_function), args))
