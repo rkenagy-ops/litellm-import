@@ -138,7 +138,8 @@ function convertFormValues(
     }
   });
 
-  const isNestedParams = resolveSchemaType(schema.properties?.params?.type) === "object" && schema.properties?.params?.properties;
+  const isNestedParams =
+    resolveSchemaType(schema.properties?.params?.type) === "object" && schema.properties?.params?.properties;
 
   return isNestedParams ? { params: convertedValues } : convertedValues;
 }
@@ -271,7 +272,10 @@ const MCPToolArgumentsForm = forwardRef<MCPToolArgumentsFormRef, MCPToolArgument
                               typeof parsed === "object" &&
                               !Array.isArray(parsed);
                             const isValidArray = effectiveType === "array" && Array.isArray(parsed);
-                            if ((effectiveType === "object" && isValidObject) || (effectiveType === "array" && isValidArray)) {
+                            if (
+                              (effectiveType === "object" && isValidObject) ||
+                              (effectiveType === "array" && isValidArray)
+                            ) {
                               return Promise.resolve();
                             }
                             return Promise.reject(
