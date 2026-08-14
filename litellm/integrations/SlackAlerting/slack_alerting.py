@@ -5,6 +5,7 @@ import datetime
 import os
 import random
 import time
+from collections.abc import Callable
 from datetime import timedelta
 from typing import TYPE_CHECKING, Any, Final, Literal
 
@@ -45,6 +46,10 @@ from litellm.repositories.table_repositories import InvitationLinkRepository
 from litellm.repositories.team_repository import TeamRepository
 from litellm.repositories.user_repository import UserRepository
 from litellm.types.integrations.slack_alerting import *
+from litellm.types.proxy.model_deprecation import (
+    DEFAULT_DEPRECATION_CHECK_INTERVAL_SECONDS,
+    DEPRECATION_IDLE_POLL_SECONDS,
+)
 
 from ..email_templates.templates import *
 from .batching_handler import send_to_webhook, squash_payloads
@@ -57,6 +62,12 @@ if TYPE_CHECKING:
     Router = _Router
 else:
     Router = Any
+
+
+def _proxy_llm_router() -> Router | None:
+    from litellm.proxy.proxy_server import llm_router
+
+    return llm_router
 
 
 class SlackAlerting(CustomBatchLogger):
@@ -1043,6 +1054,52 @@ Model Info:
 
     async def model_removed_alert(self, model_name: str):
         pass
+
+    def _deprecation_alerts_enabled(self) -> bool:
+        return self.alerting is not None and AlertType.model_deprecation_warnings in self.alert_types
+
+    async def send_model_deprecation_alert(self, llm_router: Router | None = None) -> bool:
+        """Alert on the router's deprecated and imminent models, True when one was sent"""
+        if not self._deprecation_alerts_enabled():
+            return False
+
+        from litellm.proxy.common_utils.model_deprecation import (
+            collect_model_deprecations,
+            format_deprecation_alert_message,
+        )
+
+        snapshot: Final = collect_model_deprecations(llm_router=llm_router)
+        message: Final = format_deprecation_alert_message(snapshot)
+        if message is None:
+            return False
+
+        level: Final[Literal["Low", "Medium", "High"]] = "High" if snapshot.deprecated else "Medium"
+
+        await self.send_alert(
+            message=message,
+            level=level,
+            alert_type=AlertType.model_deprecation_warnings,
+            alerting_metadata={  # mutable-ok: send_alert takes a dict payload
+                "deprecated_count": len(snapshot.deprecated),
+                "imminent_count": len(snapshot.imminent),
+                "upcoming_count": len(snapshot.upcoming),
+            },
+        )
+        return True
+
+    async def _run_scheduled_deprecation_check(
+        self, get_llm_router: Callable[[], Router | None] = _proxy_llm_router
+    ) -> None:
+        """Alert once the router is loaded and the alert is on, then daily, re-reading both each pass"""
+        while True:
+            if (llm_router := get_llm_router()) is None or not self._deprecation_alerts_enabled():
+                await asyncio.sleep(DEPRECATION_IDLE_POLL_SECONDS)
+                continue
+            try:
+                await self.send_model_deprecation_alert(llm_router=llm_router)
+            except Exception as e:  # noqa: BLE001  # a failed alert must not kill the daily loop
+                verbose_proxy_logger.exception("Error in model deprecation alert loop: %s", e)
+            await asyncio.sleep(DEFAULT_DEPRECATION_CHECK_INTERVAL_SECONDS)
 
     async def send_webhook_alert(self, webhook_event: WebhookEvent) -> bool:
         """
