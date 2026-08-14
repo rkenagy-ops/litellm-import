@@ -2577,6 +2577,11 @@ def test_minimum_thinking_level_falls_back_for_unmapped_model():
         VertexGeminiConfig,
     )
 
+    assert (
+        VertexGeminiConfig._get_minimum_thinking_level("custom/gemini-3.6-flash")
+        == "minimal"
+    )
+
 
 def test_gemini_37_flash_uses_low_when_model_metadata_is_stale(
     monkeypatch: pytest.MonkeyPatch,
@@ -2590,12 +2595,6 @@ def test_gemini_37_flash_uses_low_when_model_metadata_is_stale(
     monkeypatch.setattr(litellm, "get_model_info", lambda _: {})
 
     assert VertexGeminiConfig._get_minimum_thinking_level(model) == "low"
-
-    assert (
-        VertexGeminiConfig._get_minimum_thinking_level("custom/gemini-3.6-flash")
-        == "minimal"
-    )
-
 
 def test_reasoning_effort_dict_format_gemini_3():
     """
