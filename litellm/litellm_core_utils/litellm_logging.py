@@ -3454,6 +3454,11 @@ class Logging(LiteLLMLoggingBaseClass):
         if isinstance(result, ResponsesAPIResponse):
             return self._translate_responses_api_response_to_model_response(result)
 
+        request_params: Final = (
+            getattr(self, "optional_params", None) or self.model_call_details.get("optional_params") or {}
+        )
+        deployment_params: Final = self.model_call_details.get("litellm_params") or {}
+
         httpx_response: Final = self.model_call_details.get("httpx_response", None)
         if httpx_response and isinstance(httpx_response, httpx.Response):
             result = litellm.AnthropicConfig().transform_response(
@@ -3462,12 +3467,12 @@ class Logging(LiteLLMLoggingBaseClass):
                 model=self.model,
                 messages=[],
                 logging_obj=self,
-                optional_params=self.optional_params or {},
+                optional_params=request_params,
                 api_key="",
                 request_data={},
                 encoding=litellm.encoding,
                 json_mode=False,
-                litellm_params={},
+                litellm_params=deployment_params,
             )
         else:
             from litellm.types.llms.anthropic import AnthropicResponse
@@ -3483,7 +3488,9 @@ class Logging(LiteLLMLoggingBaseClass):
                 ),
                 model_response=litellm.ModelResponse(),
                 json_mode=None,
-                speed=self.optional_params.get("speed") if self.optional_params else None,
+                speed=request_params.get("speed"),
+                inference_geo=litellm.AnthropicConfig.get_request_inference_geo(request_params)
+                or litellm.AnthropicConfig.get_request_inference_geo(deployment_params),
             )
         return result
 
