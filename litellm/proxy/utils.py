@@ -89,7 +89,10 @@ from litellm.integrations.custom_logger import CustomLogger
 from litellm.integrations.prometheus import PrometheusLogger
 from litellm.integrations.SlackAlerting.slack_alerting import SlackAlerting
 from litellm.integrations.SlackAlerting.utils import _add_langfuse_trace_id_to_alert
-from litellm.litellm_core_utils.core_helpers import coerce_token_limit
+from litellm.litellm_core_utils.core_helpers import (
+    coerce_token_limit,
+    get_metadata_variable_name_from_kwargs,
+)
 from litellm.litellm_core_utils.litellm_logging import Logging
 from litellm.litellm_core_utils.safe_json_dumps import safe_dumps
 from litellm.litellm_core_utils.safe_json_loads import safe_json_loads
@@ -1249,7 +1252,7 @@ class ProxyLogging:
 
         Returns the (possibly modified) data dict.
         """
-        metadata: Final = data.get("metadata", data.get("litellm_metadata", {})) or {}
+        metadata: Final = data.get(get_metadata_variable_name_from_kwargs(data)) or {}
         pipelines: Final = metadata.get("_guardrail_pipelines")
         if not pipelines:
             return data
@@ -1401,7 +1404,7 @@ class ProxyLogging:
             )
 
             # Get pipeline-managed guardrails to skip in normal loop
-            metadata: Final = data.get("metadata", data.get("litellm_metadata", {})) or {}
+            metadata: Final = data.get(get_metadata_variable_name_from_kwargs(data)) or {}
             pipeline_managed: Final[set] = metadata.get("_pipeline_managed_guardrails", set())
 
             caps: Final = ProxyLogging._callback_capabilities()
