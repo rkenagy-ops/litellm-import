@@ -604,7 +604,13 @@ class _PROXY_MaxParallelRequestsHandler_v3(CustomLogger):
 
         estimated_input_tokens: Final = max(1, total_chars // DEFAULT_CHARS_PER_TOKEN) if total_chars > 0 else 0
 
-        explicit_max_tokens: Final = data.get("max_tokens") or data.get("max_completion_tokens")
+        # Both spellings can arrive together, e.g. a deployment-level max_tokens default under a
+        # client-supplied max_completion_tokens. Reserving against the larger keeps the estimate an
+        # upper bound on what the provider can emit, whichever one it ends up honouring.
+        declared_output_budgets: Final = tuple(
+            budget for budget in (data.get("max_tokens"), data.get("max_completion_tokens")) if isinstance(budget, int)
+        )
+        explicit_max_tokens: Final = max(declared_output_budgets) if declared_output_budgets else None
 
         match (explicit_max_tokens, input_text):
             case (mt, _) if mt is not None:
