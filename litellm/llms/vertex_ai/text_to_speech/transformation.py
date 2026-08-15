@@ -7,13 +7,19 @@ Reference: https://cloud.google.com/text-to-speech/docs/reference/rest/v1/text/s
 
 import base64
 from collections.abc import Coroutine
-from typing import TYPE_CHECKING, Any, Final, Union
+from typing import TYPE_CHECKING, Any, Final, TypeAlias, Union
 
 import httpx
 
+import litellm
+from litellm.exceptions import UnsupportedParamsError
 from litellm.llms.base_llm.text_to_speech.transformation import (
     BaseTextToSpeechConfig,
     TextToSpeechRequestData,
+)
+from litellm.llms.vertex_ai.common_utils import (
+    VertexAILyriaModelInfo,
+    get_vertex_ai_lyria_model_info,
 )
 from litellm.llms.vertex_ai.vertex_llm_base import VertexBase
 from litellm.types.llms.vertex_ai import VERTEX_CREDENTIALS_TYPES
@@ -29,6 +35,10 @@ if TYPE_CHECKING:
 else:
     LiteLLMLoggingObj = Any
     HttpxBinaryResponseContent = Any
+
+_LyriaVoice: TypeAlias = (
+    str | dict | None
+)  # mutable-ok: inherited interface supports structured provider voice dictionaries
 
 
 class VertexAITextToSpeechConfig(BaseTextToSpeechConfig, VertexBase):
@@ -468,3 +478,204 @@ class VertexAITextToSpeechConfig(BaseTextToSpeechConfig, VertexBase):
 
         # Initialize the HttpxBinaryResponseContent instance
         return HttpxBinaryResponseContent(response)
+
+
+class VertexAILyriaTextToSpeechConfig(VertexAITextToSpeechConfig):
+    @classmethod
+    def is_lyria_model(cls, model: str) -> bool:
+        return get_vertex_ai_lyria_model_info(model=model) is not None
+
+    @staticmethod
+    def _get_model_info(model: str) -> VertexAILyriaModelInfo:
+        model_info: Final = get_vertex_ai_lyria_model_info(model=model)
+        if model_info is None:
+            raise ValueError(f"Vertex AI model {model!r} does not declare a Lyria audio API")
+        return model_info
+
+    def get_supported_openai_params(
+        self, model: str
+    ) -> list:  # mutable-ok: inherited provider interface returns a concrete parameter list
+        return [  # mutable-ok: inherited provider interface requires a concrete parameter list
+            "response_format"
+        ]
+
+    def map_openai_params(
+        self,
+        model: str,
+        optional_params: dict,  # mutable-ok: inherited provider interface accepts a concrete parameter dictionary
+        voice: _LyriaVoice = None,
+        drop_params: bool = False,
+        kwargs: dict | None = None,  # mutable-ok: inherited provider interface accepts a concrete keyword dictionary
+    ) -> tuple[str | None, dict]:  # mutable-ok: inherited provider interface returns concrete mapped parameters
+        mapped_params: Final = dict(  # mutable-ok: mapping drops unsupported parameters before provider dispatch
+            optional_params
+        )
+        base_model: Final = model.removeprefix("vertex_ai/")
+        model_info: Final = self._get_model_info(model=model)
+        unsupported_params: Final = tuple(
+            param for param in ("speed", "instructions") if mapped_params.get(param) is not None
+        )
+        if unsupported_params:
+            if drop_params or litellm.drop_params:
+                for param in unsupported_params:
+                    mapped_params.pop(param, None)
+            else:
+                raise UnsupportedParamsError(
+                    status_code=400,
+                    message=(
+                        f"Vertex AI {base_model} does not support the OpenAI parameters: "
+                        f"{', '.join(unsupported_params)}. To drop unsupported openai params "
+                        "from the call, set `litellm.drop_params = True`"
+                    ),
+                )
+        response_format: Final = mapped_params.get("response_format")
+        supported_formats: Final = frozenset(model_info["supported_audio_formats"])
+        if response_format is not None and response_format not in supported_formats:
+            if drop_params or litellm.drop_params:
+                mapped_params.pop("response_format", None)
+            else:
+                raise UnsupportedParamsError(
+                    status_code=400,
+                    message=(
+                        f"Vertex AI {base_model} does not support response_format={response_format!r}. "
+                        f"Supported values: {', '.join(sorted(supported_formats))}. "
+                        "To drop unsupported openai params from the call, set `litellm.drop_params = True`"
+                    ),
+                )
+        return voice if isinstance(voice, str) else None, mapped_params
+
+    def get_complete_url(
+        self,
+        model: str,
+        api_base: str | None,
+        litellm_params: dict,  # mutable-ok: inherited provider interface accepts concrete LiteLLM parameters
+    ) -> str:
+        base_model: Final = model.removeprefix("vertex_ai/")
+        model_info: Final = self._get_model_info(model=model)
+        configured_project: Final = self.safe_get_vertex_ai_project(litellm_params)
+        project: Final = (
+            self._ensure_access_token(
+                credentials=self.safe_get_vertex_ai_credentials(litellm_params),
+                project_id=None,
+                custom_llm_provider="vertex_ai",
+            )[1]
+            if configured_project is None
+            else configured_project
+        )
+        if model_info["vertex_ai_audio_api"] == "lyria_interactions":
+            from litellm.llms.vertex_ai.interactions.transformation import (
+                VertexAIInteractionsConfig,
+            )
+
+            return VertexAIInteractionsConfig().get_complete_url(
+                api_base=api_base,
+                model=base_model,
+                litellm_params={  # mutable-ok: interactions dispatch expects a concrete parameter dictionary
+                    **litellm_params,
+                    "vertex_project": project,
+                },
+            )
+        location: Final = self.safe_get_vertex_ai_location(litellm_params) or self.get_default_vertex_location()
+        base_url: Final = self.get_api_base(api_base=api_base, vertex_location=location).rstrip("/")
+        return f"{base_url}/v1/projects/{project}/locations/{location}/publishers/google/models/{base_model}:predict"
+
+    def transform_text_to_speech_request(
+        self,
+        model: str,
+        input: str,
+        voice: str | None,
+        optional_params: dict,  # mutable-ok: inherited provider interface accepts concrete mapped parameters
+        litellm_params: dict,  # mutable-ok: inherited provider interface accepts concrete LiteLLM parameters
+        headers: dict,  # mutable-ok: inherited provider interface accepts and updates concrete HTTP headers
+    ) -> TextToSpeechRequestData:
+        access_token, project = self._ensure_access_token(
+            credentials=self.safe_get_vertex_ai_credentials(litellm_params),
+            project_id=self.safe_get_vertex_ai_project(litellm_params),
+            custom_llm_provider="vertex_ai",
+        )
+        headers.update(
+            {  # mutable-ok: HTTP dispatch requires a concrete header dictionary
+                "Authorization": f"Bearer {access_token}",
+                "x-goog-user-project": project,
+                "Content-Type": "application/json",
+            }
+        )
+        base_model: Final = model.removeprefix("vertex_ai/")
+        model_info: Final = self._get_model_info(model=model)
+        if model_info["vertex_ai_audio_api"] == "lyria_predict":
+            request_body = {  # mutable-ok: predict dispatch requires a concrete provider request dictionary; rebind-ok: exactly one provider API shape initializes the request
+                "instances": [  # mutable-ok: predict dispatch requires a concrete instances list
+                    {"prompt": input}  # mutable-ok: predict dispatch requires a concrete instance dictionary
+                ],
+                "parameters": {  # mutable-ok: predict dispatch requires a concrete parameters dictionary
+                    "sample_count": 1
+                },
+            }
+        else:
+            request_body = {  # mutable-ok: interactions dispatch requires a concrete provider request dictionary; rebind-ok: exactly one provider API shape initializes the request
+                "model": base_model,
+                "input": input,
+            }
+            if optional_params.get("response_format") == "wav":
+                request_body[
+                    "response_format"
+                ] = {  # mutable-ok: interactions dispatch requires a nested response-format dictionary
+                    "type": "audio",
+                    "mime_type": "audio/wav",
+                }
+        return TextToSpeechRequestData(dict_body=request_body, headers=headers)
+
+    def transform_text_to_speech_response(
+        self,
+        model: str,
+        raw_response: httpx.Response,
+        logging_obj: "LiteLLMLoggingObj",
+    ) -> "HttpxBinaryResponseContent":
+        from litellm.types.llms.openai import HttpxBinaryResponseContent
+
+        response_json: Final = raw_response.json()
+        base_model: Final = model.removeprefix("vertex_ai/")
+        model_info: Final = self._get_model_info(model=model)
+        audio_data: str | None = None  # rebind-ok: response parsing discovers audio data in provider-specific shapes
+        mime_type: str | None = None  # rebind-ok: response parsing discovers the MIME type beside the audio payload
+        if model_info["vertex_ai_audio_api"] == "lyria_predict":
+            predictions: Final = response_json.get("predictions") or ()
+            if predictions:
+                audio_data = predictions[0].get("audioContent") or predictions[0].get(
+                    "bytesBase64Encoded"
+                )  # rebind-ok: predict response supplies the generated audio value
+                mime_type = predictions[0].get("mimeType")  # rebind-ok: predict response supplies its audio MIME type
+        else:
+            for step in response_json.get("steps") or response_json.get("outputs") or ():
+                content_items = step.get("content") or () if step.get("type") == "model_output" else (step,)
+                for content in content_items:
+                    if content.get("type") == "audio" and content.get("data"):
+                        audio_data = content[
+                            "data"
+                        ]  # rebind-ok: interactions response supplies the generated audio value
+                        mime_type = content.get(
+                            "mime_type"
+                        )  # rebind-ok: interactions response supplies its audio MIME type
+        if audio_data is None:
+            raise ValueError(f"No generated audio found in Vertex AI {base_model} response")
+        default_format: Final = model_info["supported_audio_formats"][0]
+        mime_type = (
+            mime_type
+            or {  # mutable-ok: short-lived lookup selects the default response MIME type; rebind-ok: absent provider MIME type falls back to model metadata
+                "mp3": "audio/mpeg",
+                "wav": "audio/wav",
+            }[default_format]
+        )
+        response: Final = HttpxBinaryResponseContent(
+            httpx.Response(
+                status_code=raw_response.status_code,
+                content=base64.b64decode(audio_data),
+                headers={  # mutable-ok: httpx requires a concrete response header dictionary
+                    "content-type": mime_type
+                },
+            )
+        )
+        response._hidden_params = {  # mutable-ok: response metadata is a concrete dictionary
+            "audio_mime_type": mime_type
+        }
+        return response
