@@ -7,6 +7,8 @@ Transforms between OpenAI Realtime API format and Bedrock Nova Sonic format.
 import base64
 import json
 import uuid as uuid_lib
+from collections.abc import Mapping
+from types import MappingProxyType
 from typing import Any, Final
 
 from pydantic import BaseModel
@@ -36,7 +38,6 @@ from litellm.types.realtime import (
     RealtimeResponseTransformInput,
     RealtimeResponseTypedDict,
 )
-from litellm.utils import get_empty_usage
 
 
 class BedrockContentEnd(BaseModel):
@@ -49,6 +50,104 @@ TRIGGER_LEADING_SILENCE: Final = bytes(TRIGGER_AUDIO_BYTES_PER_SECOND // 2)
 TRIGGER_TRAILING_SILENCE: Final = bytes(TRIGGER_AUDIO_BYTES_PER_SECOND * 3)
 TRIGGER_AUDIO_CHUNK_SIZE: Final = 1024
 
+_EMPTY_USAGE_MAPPING: Final[Mapping[str, object]] = MappingProxyType({})
+_USAGE_SNAPSHOT_KEYS: Final = (
+    "input_speech",
+    "input_text",
+    "output_speech",
+    "output_text",
+    "total_input",
+    "total_output",
+    "total",
+)
+
+
+def _parse_bedrock_tool_use_input(raw_input: object) -> object:
+    if not raw_input:
+        return {}  # mutable-ok: tool args are JSON-serializable wire values
+    if not isinstance(raw_input, str):
+        return raw_input
+    try:
+        return json.loads(raw_input)
+    except json.JSONDecodeError:
+        return {}  # mutable-ok: tool args are JSON-serializable wire values
+
+
+def _as_nonneg_int(value: object) -> int:
+    if isinstance(value, bool) or not isinstance(value, (int, float)):
+        return 0
+    return max(0, int(value))
+
+
+def _mapping_or_empty(value: object) -> Mapping[str, object]:
+    return value if isinstance(value, Mapping) else _EMPTY_USAGE_MAPPING
+
+
+def _empty_usage_snapshot() -> Mapping[str, int]:
+    return MappingProxyType(
+        {
+            "input_speech": 0,
+            "input_text": 0,
+            "output_speech": 0,
+            "output_text": 0,
+            "total_input": 0,
+            "total_output": 0,
+            "total": 0,
+        }
+    )
+
+
+def _usage_snapshot_from_event(usage_event: Mapping[str, object]) -> Mapping[str, int]:
+    details: Final = _mapping_or_empty(usage_event.get("details"))
+    total_block: Final = _mapping_or_empty(details.get("total"))
+    input_block: Final = _mapping_or_empty(total_block.get("input"))
+    output_block: Final = _mapping_or_empty(total_block.get("output"))
+    input_speech: Final = _as_nonneg_int(input_block.get("speechTokens"))
+    input_text: Final = _as_nonneg_int(input_block.get("textTokens"))
+    output_speech: Final = _as_nonneg_int(output_block.get("speechTokens"))
+    output_text: Final = _as_nonneg_int(output_block.get("textTokens"))
+    total_input: Final = _as_nonneg_int(usage_event.get("totalInputTokens")) or (input_speech + input_text)
+    total_output: Final = _as_nonneg_int(usage_event.get("totalOutputTokens")) or (output_speech + output_text)
+    total: Final = _as_nonneg_int(usage_event.get("totalTokens")) or (total_input + total_output)
+    return MappingProxyType(
+        {
+            "input_speech": input_speech,
+            "input_text": input_text,
+            "output_speech": output_speech,
+            "output_text": output_text,
+            "total_input": total_input,
+            "total_output": total_output,
+            "total": total,
+        }
+    )
+
+
+def _usage_snapshot_delta(current: Mapping[str, int], previous: Mapping[str, int]) -> Mapping[str, int]:
+    return MappingProxyType({key: max(0, current.get(key, 0) - previous.get(key, 0)) for key in _USAGE_SNAPSHOT_KEYS})
+
+
+def _openai_usage_from_snapshot(snapshot: Mapping[str, int]) -> dict[str, object]:  # mutable-ok: OpenAI usage wire dict
+    input_tokens: Final = snapshot.get("total_input", 0) or (
+        snapshot.get("input_speech", 0) + snapshot.get("input_text", 0)
+    )
+    output_tokens: Final = snapshot.get("total_output", 0) or (
+        snapshot.get("output_speech", 0) + snapshot.get("output_text", 0)
+    )
+    return {  # mutable-ok: OpenAI response.done usage is a JSON-serializable dict
+        "total_tokens": snapshot.get("total", 0) or (input_tokens + output_tokens),
+        "input_tokens": input_tokens,
+        "output_tokens": output_tokens,
+        "input_token_details": {  # mutable-ok: nested OpenAI usage wire shape
+            "text_tokens": snapshot.get("input_text", 0),
+            "audio_tokens": snapshot.get("input_speech", 0),
+            "cached_tokens": 0,
+        },
+        "output_token_details": {  # mutable-ok: nested OpenAI usage wire shape
+            "text_tokens": snapshot.get("output_text", 0),
+            "audio_tokens": snapshot.get("output_speech", 0),
+        },
+    }
+
 
 class BedrockRealtimeConfig(BaseRealtimeConfig):
     """Configuration for Bedrock Nova Sonic realtime transformations."""
@@ -60,6 +159,8 @@ class BedrockRealtimeConfig(BaseRealtimeConfig):
         self.audio_content_name = str(uuid_lib.uuid4())
         self.prompt_started = False
         self.client_audio_streamed = False
+        self._usage_totals = _empty_usage_snapshot()
+        self._usage_at_last_response_done = _empty_usage_snapshot()
 
         # Default configuration values
         # Inference configuration
@@ -86,6 +187,32 @@ class BedrockRealtimeConfig(BaseRealtimeConfig):
 
         # Text configuration
         self.text_media_type = "text/plain"
+
+    def record_usage_event(self, usage_event: Mapping[str, object]) -> None:
+        self._usage_totals = _usage_snapshot_from_event(usage_event)
+
+    def has_unbilled_usage(self) -> bool:
+        delta: Final = _usage_snapshot_delta(self._usage_totals, self._usage_at_last_response_done)
+        return any(value > 0 for value in delta.values())
+
+    def consume_usage_for_response_done(self) -> dict[str, object]:  # mutable-ok: OpenAI usage wire dict
+        delta: Final = _usage_snapshot_delta(self._usage_totals, self._usage_at_last_response_done)
+        self._usage_at_last_response_done = self._usage_totals
+        return _openai_usage_from_snapshot(delta)
+
+    def flush_pending_usage_as_response_done(
+        self,
+        current_response_id: str | None = None,
+        current_conversation_id: str | None = None,
+    ) -> list[OpenAIRealtimeEvents]:  # mutable-ok: callers store into mutable message lists
+        if not self.has_unbilled_usage():
+            return []  # mutable-ok: empty OpenAI event list for callers that append/extend
+        events, _, _, _ = self._response_done_events(
+            current_response_id,
+            current_conversation_id,
+            mint_ids_if_missing=True,
+        )
+        return list(events)  # mutable-ok: session-close flush is stored into mutable message lists
 
     def validate_environment(self, headers: dict, model: str, api_key: str | None = None) -> dict:
         """Validate environment - no special validation needed for Bedrock."""
@@ -668,6 +795,7 @@ class BedrockRealtimeConfig(BaseRealtimeConfig):
         current_response_id: str | None,
         current_output_item_id: str | None,
         current_conversation_id: str | None,
+        current_delta_type: ALL_DELTA_TYPES | None = None,
     ) -> tuple[
         list[OpenAIRealtimeEvents],
         str | None,
@@ -678,14 +806,9 @@ class BedrockRealtimeConfig(BaseRealtimeConfig):
         """
         Transform Bedrock contentStart event to OpenAI response events.
 
-        Args:
-            event: Bedrock contentStart event
-            current_response_id: Current response ID
-            current_output_item_id: Current output item ID
-            current_conversation_id: Current conversation ID
-
-        Returns:
-            Tuple of (events, response_id, output_item_id, conversation_id, delta_type)
+        Bedrock streams one content block at a time (TEXT, AUDIO, TOOL, …). Only
+        ASSISTANT blocks open an OpenAI response/item lifecycle. Non-assistant
+        blocks must not clobber in-flight assistant part state.
         """
         content_start: Final = event["contentStart"]
         role: Final = content_start.get("role")
@@ -696,40 +819,37 @@ class BedrockRealtimeConfig(BaseRealtimeConfig):
                 current_response_id,
                 current_output_item_id,
                 current_conversation_id,
-                None,
+                current_delta_type,
             )
 
         verbose_logger.debug("Handling ASSISTANT contentStart")
 
-        # Initialize IDs if needed
+        is_new_response: Final = not current_response_id
         if not current_response_id:
             current_response_id = f"resp_{uuid.uuid4()}"
-        if not current_output_item_id:
-            current_output_item_id = f"item_{uuid.uuid4()}"
+        current_output_item_id = f"item_{uuid.uuid4()}"
         if not current_conversation_id:
             current_conversation_id = f"conv_{uuid.uuid4()}"
 
-        # Determine content type
         content_type: Final = content_start.get("type", "TEXT")
-        current_delta_type: Final[ALL_DELTA_TYPES] = "text" if content_type == "TEXT" else "audio"
+        next_delta_type: Final[ALL_DELTA_TYPES] = "text" if content_type == "TEXT" else "audio"
 
         returned_messages: Final[list[OpenAIRealtimeEvents]] = []
 
-        # Send response.created
-        response_created: Final = OpenAIRealtimeStreamResponseBaseObject(
-            type="response.created",
-            event_id=f"event_{uuid.uuid4()}",
-            response={
-                "object": "realtime.response",
-                "id": current_response_id,
-                "status": "in_progress",
-                "output": [],
-                "conversation_id": current_conversation_id,
-            },
-        )
-        returned_messages.append(response_created)
+        if is_new_response:
+            response_created: Final = OpenAIRealtimeStreamResponseBaseObject(
+                type="response.created",
+                event_id=f"event_{uuid.uuid4()}",
+                response={
+                    "object": "realtime.response",
+                    "id": current_response_id,
+                    "status": "in_progress",
+                    "output": [],
+                    "conversation_id": current_conversation_id,
+                },
+            )
+            returned_messages.append(response_created)
 
-        # Send response.output_item.added
         output_item_added: Final = OpenAIRealtimeStreamResponseOutputItemAdded(
             type="response.output_item.added",
             response_id=current_response_id,
@@ -745,16 +865,13 @@ class BedrockRealtimeConfig(BaseRealtimeConfig):
         )
         returned_messages.append(output_item_added)
 
-        # Send response.content_part.added
         content_part_added: Final = OpenAIRealtimeResponseContentPartAdded(
             type="response.content_part.added",
             content_index=0,
             output_index=0,
             event_id=f"event_{uuid.uuid4()}",
             item_id=current_output_item_id,
-            part=(
-                {"type": "text", "text": ""} if current_delta_type == "text" else {"type": "audio", "transcript": ""}
-            ),
+            part=({"type": "text", "text": ""} if next_delta_type == "text" else {"type": "audio", "transcript": ""}),
             response_id=current_response_id,
         )
         returned_messages.append(content_part_added)
@@ -764,7 +881,7 @@ class BedrockRealtimeConfig(BaseRealtimeConfig):
             current_response_id,
             current_output_item_id,
             current_conversation_id,
-            current_delta_type,
+            next_delta_type,
         )
 
     def transform_text_output_event(
@@ -869,7 +986,10 @@ class BedrockRealtimeConfig(BaseRealtimeConfig):
         verbose_logger.debug("Handling contentEnd: %s", content_end)
 
         if not current_output_item_id or not current_response_id:
-            return [], current_delta_chunks
+            return [], None
+
+        if content_end.get("type") == "TOOL" or current_delta_type not in ("text", "audio"):
+            return [], None
 
         returned_messages: Final[list[OpenAIRealtimeEvents]] = []
 
@@ -970,40 +1090,42 @@ class BedrockRealtimeConfig(BaseRealtimeConfig):
             Tuple of (events, reset_output_item_id, reset_response_id, reset_delta_type)
         """
         verbose_logger.debug("Handling promptEnd")
-        return self._response_done_events(current_response_id, current_conversation_id)
+        return self._response_done_events(
+            current_response_id,
+            current_conversation_id,
+            mint_ids_if_missing=self.has_unbilled_usage(),
+        )
 
     def _response_done_events(
         self,
         current_response_id: str | None,
         current_conversation_id: str | None,
+        *,
+        mint_ids_if_missing: bool = False,
     ) -> tuple[
         list[OpenAIRealtimeEvents],
         str | None,
         str | None,
         ALL_DELTA_TYPES | None,
     ]:
-        if not current_response_id or not current_conversation_id:
+        response_id: Final = current_response_id or (f"resp_{uuid.uuid4()}" if mint_ids_if_missing else None)
+        conversation_id: Final = current_conversation_id or (f"conv_{uuid.uuid4()}" if mint_ids_if_missing else None)
+        if not response_id or not conversation_id:
             return [], None, None, None
 
-        usage_obj: Final = get_empty_usage()
         response_done: Final = OpenAIRealtimeDoneEvent(
             type="response.done",
             event_id=f"event_{uuid.uuid4()}",
             response=OpenAIRealtimeResponseDoneObject(
                 object="realtime.response",
-                id=current_response_id,
+                id=response_id,
                 status="completed",
                 output=[],
-                conversation_id=current_conversation_id,
-                usage={
-                    "prompt_tokens": usage_obj.prompt_tokens,
-                    "completion_tokens": usage_obj.completion_tokens,
-                    "total_tokens": usage_obj.total_tokens,
-                },
+                conversation_id=conversation_id,
+                usage=self.consume_usage_for_response_done(),
             ),
         )
 
-        # Reset state for next response
         return [response_done], None, None, None
 
     def transform_tool_use_event(
@@ -1011,7 +1133,7 @@ class BedrockRealtimeConfig(BaseRealtimeConfig):
         event: dict,
         current_output_item_id: str | None,
         current_response_id: str | None,
-    ) -> tuple[list[OpenAIRealtimeEvents], str, str]:
+    ) -> tuple[list[OpenAIRealtimeEvents], str, str, str, str]:
         """
         Transform Bedrock toolUse event to OpenAI format.
 
@@ -1021,34 +1143,27 @@ class BedrockRealtimeConfig(BaseRealtimeConfig):
             current_response_id: Current response ID
 
         Returns:
-            Tuple of (events, tool_call_id, tool_name) for tracking
+            Tuple of (events, tool_call_id, tool_name, output_item_id, response_id)
+            so the caller can persist any minted IDs into session state
         """
         verbose_logger.debug("Handling toolUse")
         tool_use: Final = event["toolUse"]
 
-        if not current_output_item_id or not current_response_id:
-            return [], "", ""
-
-        # Parse the tool input
-        tool_input = {}
-        if "input" in tool_use:
-            try:
-                tool_input = json.loads(tool_use["input"]) if isinstance(tool_use["input"], str) else tool_use["input"]
-            except json.JSONDecodeError:
-                tool_input = {}
+        response_id: Final = current_response_id or f"resp_{uuid.uuid4()}"
+        item_id: Final = current_output_item_id or f"item_{uuid.uuid4()}"
+        raw_input: Final = tool_use["content"] if "content" in tool_use else tool_use.get("input")
+        tool_input: Final = _parse_bedrock_tool_use_input(raw_input)
 
         tool_call_id: Final = tool_use.get("toolUseId", "")
         tool_name: Final = tool_use.get("toolName", "")
 
-        # Create a function call arguments done event
-        # This is a custom event format that matches what clients expect
         from typing import cast
 
         function_call_event: Final[dict[str, Any]] = {
             "type": "response.function_call_arguments.done",
             "event_id": f"event_{uuid.uuid4()}",
-            "response_id": current_response_id,
-            "item_id": current_output_item_id,
+            "response_id": response_id,
+            "item_id": item_id,
             "output_index": 0,
             "call_id": tool_call_id,
             "name": tool_name,
@@ -1059,6 +1174,8 @@ class BedrockRealtimeConfig(BaseRealtimeConfig):
             [cast(OpenAIRealtimeEvents, function_call_event)],
             tool_call_id,
             tool_name,
+            item_id,
+            response_id,
         )
 
     def transform_conversation_item_create_tool_result_event(self, json_message: dict) -> list[str]:
@@ -1161,13 +1278,25 @@ class BedrockRealtimeConfig(BaseRealtimeConfig):
                 "session_configuration_request": realtime_response_transform_input.get("session_configuration_request"),
             }
 
-        # Extract state
-        current_output_item_id = realtime_response_transform_input.get("current_output_item_id")
-        current_response_id = realtime_response_transform_input.get("current_response_id")
-        current_conversation_id = realtime_response_transform_input.get("current_conversation_id")
-        current_delta_chunks = realtime_response_transform_input.get("current_delta_chunks")
-        current_delta_type = realtime_response_transform_input.get("current_delta_type")
-        session_configuration_request = realtime_response_transform_input.get("session_configuration_request")
+        # Extract state. Session state is intentionally re-bound as each Bedrock event is folded in.
+        current_output_item_id = realtime_response_transform_input.get(
+            "current_output_item_id"
+        )  # rebind-ok: session state machine
+        current_response_id = realtime_response_transform_input.get(
+            "current_response_id"
+        )  # rebind-ok: session state machine
+        current_conversation_id = realtime_response_transform_input.get(
+            "current_conversation_id"
+        )  # rebind-ok: session state machine
+        current_delta_chunks = realtime_response_transform_input.get(
+            "current_delta_chunks"
+        )  # rebind-ok: session state machine
+        current_delta_type = realtime_response_transform_input.get(
+            "current_delta_type"
+        )  # rebind-ok: session state machine
+        session_configuration_request = realtime_response_transform_input.get(
+            "session_configuration_request"
+        )  # rebind-ok: session state machine
 
         returned_messages: Final[list[OpenAIRealtimeEvents]] = []
 
@@ -1176,25 +1305,46 @@ class BedrockRealtimeConfig(BaseRealtimeConfig):
 
         # Route to appropriate transformation method
         if "sessionStart" in event:
-            session_configuration_request = json.dumps({"configured": True})
+            session_configuration_request = json.dumps({"configured": True})  # rebind-ok: session state machine
+
+        elif "usageEvent" in event:
+            usage_event: Final = event["usageEvent"]
+            if isinstance(usage_event, dict):
+                self.record_usage_event(usage_event)
+                if current_response_id is None and self.has_unbilled_usage():
+                    (
+                        done_events,
+                        current_output_item_id,  # rebind-ok: session state machine
+                        current_response_id,  # rebind-ok: session state machine
+                        current_delta_type,  # rebind-ok: session state machine
+                    ) = self._response_done_events(
+                        None,
+                        current_conversation_id,
+                        mint_ids_if_missing=True,
+                    )
+                    returned_messages.extend(done_events)
+                    current_delta_chunks = None  # rebind-ok: session state machine
 
         elif "contentStart" in event:
             (
                 events,
-                current_response_id,
-                current_output_item_id,
-                current_conversation_id,
-                current_delta_type,
+                current_response_id,  # rebind-ok: session state machine
+                current_output_item_id,  # rebind-ok: session state machine
+                current_conversation_id,  # rebind-ok: session state machine
+                current_delta_type,  # rebind-ok: session state machine
             ) = self.transform_content_start_event(
                 event,
                 current_response_id,
                 current_output_item_id,
                 current_conversation_id,
+                current_delta_type,
             )
             returned_messages.extend(events)
+            if events:
+                current_delta_chunks = None  # rebind-ok: session state machine
 
         elif "textOutput" in event:
-            events, current_delta_chunks = self.transform_text_output_event(
+            events, current_delta_chunks = self.transform_text_output_event(  # rebind-ok: session state machine
                 event,
                 current_output_item_id,
                 current_response_id,
@@ -1203,11 +1353,14 @@ class BedrockRealtimeConfig(BaseRealtimeConfig):
             returned_messages.extend(events)
 
         elif "audioOutput" in event:
-            events = self.transform_audio_output_event(event, current_output_item_id, current_response_id)
+            events = self.transform_audio_output_event(
+                event, current_output_item_id, current_response_id
+            )  # rebind-ok: session state machine
             returned_messages.extend(events)
 
         elif "contentEnd" in event:
-            events, current_delta_chunks = self.transform_content_end_event(
+            content_end: Final = event["contentEnd"]
+            events, current_delta_chunks = self.transform_content_end_event(  # rebind-ok: session state machine
                 event,
                 current_output_item_id,
                 current_response_id,
@@ -1215,31 +1368,46 @@ class BedrockRealtimeConfig(BaseRealtimeConfig):
                 current_delta_chunks,
             )
             returned_messages.extend(events)
-            if BedrockContentEnd.model_validate(event["contentEnd"]).stopReason == "END_TURN":
+            current_delta_chunks = None  # rebind-ok: session state machine
+            current_delta_type = None  # rebind-ok: session state machine
+            current_output_item_id = None  # rebind-ok: session state machine
+            is_end_turn: Final = BedrockContentEnd.model_validate(content_end).stopReason == "END_TURN"
+            if is_end_turn:
                 (
                     done_events,
-                    current_output_item_id,
-                    current_response_id,
-                    current_delta_type,
+                    current_output_item_id,  # rebind-ok: session state machine
+                    current_response_id,  # rebind-ok: session state machine
+                    current_delta_type,  # rebind-ok: session state machine
                 ) = self._response_done_events(current_response_id, current_conversation_id)
                 returned_messages.extend(done_events)
+                current_delta_chunks = None  # rebind-ok: session state machine
+            elif content_end.get("type") == "TOOL":
+                current_response_id = None  # rebind-ok: session state machine
 
         elif "toolUse" in event:
-            events, tool_call_id, tool_name = self.transform_tool_use_event(
-                event, current_output_item_id, current_response_id
-            )
+            (
+                events,
+                tool_call_id,
+                tool_name,
+                tool_output_item_id,
+                tool_response_id,
+            ) = self.transform_tool_use_event(event, current_output_item_id, current_response_id)
             returned_messages.extend(events)
-            # Store tool call info for potential use
+            current_output_item_id = tool_output_item_id  # rebind-ok: session state machine
+            current_response_id = tool_response_id  # rebind-ok: session state machine
+            current_delta_chunks = None  # rebind-ok: session state machine
+            current_delta_type = None  # rebind-ok: session state machine
             verbose_logger.debug("Tool use event: %s (ID: %s)", tool_name, tool_call_id)
 
         elif "promptEnd" in event or "completionEnd" in event:
             (
                 events,
-                current_output_item_id,
-                current_response_id,
-                current_delta_type,
+                current_output_item_id,  # rebind-ok: session state machine
+                current_response_id,  # rebind-ok: session state machine
+                current_delta_type,  # rebind-ok: session state machine
             ) = self.transform_prompt_end_event(event, current_response_id, current_conversation_id)
             returned_messages.extend(events)
+            current_delta_chunks = None  # rebind-ok: session state machine
 
         return {
             "response": returned_messages,
