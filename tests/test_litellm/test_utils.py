@@ -4751,3 +4751,47 @@ def test_websearch_interception_control_fields_never_reach_the_provider():
         f"{sorted(set(non_default) - {'a_real_provider_specific_param'})}"
     )
     assert set(WEBSEARCH_INTERNAL_CONTROL_FIELDS) <= set(all_litellm_params)
+
+
+class TestValidateEnvironmentProviderKeys:
+    def test_compactifai_reports_key_present(self):
+        with patch.dict(os.environ, {"COMPACTIFAI_API_KEY": "test-key"}, clear=True):
+            result = litellm.validate_environment(model="compactifai/test-model")
+        assert result["keys_in_environment"] is True
+        assert "COMPACTIFAI_API_KEY" not in result["missing_keys"]
+
+    def test_compactifai_reports_key_missing(self):
+        with patch.dict(os.environ, {}, clear=True):
+            result = litellm.validate_environment(model="compactifai/test-model")
+        assert result["keys_in_environment"] is False
+        assert "COMPACTIFAI_API_KEY" in result["missing_keys"]
+
+    def test_clarifai_reports_key_present(self):
+        with patch.dict(os.environ, {"CLARIFAI_API_KEY": "test-key"}, clear=True):
+            result = litellm.validate_environment(
+                model="clarifai/openai.chat-completion.gpt-4o"
+            )
+        assert result["keys_in_environment"] is True
+        assert "CLARIFAI_API_KEY" not in result["missing_keys"]
+
+    def test_clarifai_reports_key_missing(self):
+        with patch.dict(os.environ, {}, clear=True):
+            result = litellm.validate_environment(
+                model="clarifai/openai.chat-completion.gpt-4o"
+            )
+        assert result["keys_in_environment"] is False
+        assert "CLARIFAI_API_KEY" in result["missing_keys"]
+
+    def test_ovhcloud_reports_key_present(self):
+        with patch.dict(os.environ, {"OVHCLOUD_API_KEY": "test-key"}, clear=True):
+            result = litellm.validate_environment(model="ovhcloud/test-model")
+        assert result["keys_in_environment"] is True
+        assert "OVHCLOUD_API_KEY" not in result["missing_keys"]
+
+    def test_ovhcloud_reports_key_missing(self):
+        with patch.dict(os.environ, {}, clear=True):
+            result = litellm.validate_environment(model="ovhcloud/test-model")
+        assert result["keys_in_environment"] is False
+        assert "OVHCLOUD_API_KEY" in result["missing_keys"]
+
+
